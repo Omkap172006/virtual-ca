@@ -6,6 +6,7 @@ import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
 import com.virtualca.repository.accounting.*;
 import com.virtualca.service.AuditLogService;
+import com.virtualca.service.gst.GstinValidator;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,7 +26,6 @@ public class CustomerSupplierService {
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^[+]?[0-9\\s\\-()]{7,20}$");
-    private static final Pattern GSTIN_PATTERN = Pattern.compile("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$");
     private static final Pattern PAN_PATTERN = Pattern.compile("^[A-Z]{5}[0-9]{4}[A-Z]{1}$");
 
     private final CustomerRepository customerRepository;
@@ -838,10 +838,7 @@ public class CustomerSupplierService {
         boolean isIndia = country == null || country.isBlank() || "India".equalsIgnoreCase(country.trim());
         if (isIndia) {
             if (gstin != null && !gstin.isBlank()) {
-                String g = gstin.trim().toUpperCase();
-                if (!GSTIN_PATTERN.matcher(g).matches()) {
-                    throw new IllegalArgumentException("Invalid GSTIN format: " + gstin + ". Expected 15-character format, e.g. 27AAAAA0000A1Z5");
-                }
+                GstinValidator.validateAndNormalize(gstin);
             }
             if (pan != null && !pan.isBlank()) {
                 String p = pan.trim().toUpperCase();

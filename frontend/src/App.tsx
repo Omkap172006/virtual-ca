@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import OrganizationSettings from './routes/OrganizationSettings';
 import AccountSettings from './routes/AccountSettings';
 import Accounting from './routes/Accounting';
+import TaxCompliance from './routes/TaxCompliance';
 import Login from './routes/Login';
 import Register from './routes/Register';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -151,7 +152,7 @@ const App: React.FC = () => {
               path="/tax-compliance"
               element={
                 <ProtectedRoute>
-                  <ComingSoon moduleName="Tax & Compliance" />
+                  <TaxCompliance />
                 </ProtectedRoute>
               }
             />
