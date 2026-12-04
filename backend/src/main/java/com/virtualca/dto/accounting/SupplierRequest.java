@@ -1,0 +1,78 @@
+package com.virtualca.dto.accounting;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+public class SupplierRequest {
+
+    private String supplierCode;
+
+    @NotBlank(message = "Supplier name is required")
+    @Size(max = 255)
+    private String name;
+
+    @Size(max = 255)
+    private String companyName;
+
+    private String contactPerson;
+    private String email;
+    private String phone;
+    private String address;
+    private String country = "India";
+    private String state;
+    private String taxId;
+    private String gstin;
+    private String pan;
+    private String currency = "INR";
+    private BigDecimal openingBalance = BigDecimal.ZERO;
+    private String paymentTerms;
+    private UUID payableAccountId;
+
+    public SupplierRequest() {}
+
+    public SupplierRequest(String name, String email, String phone, String address, String taxId, UUID payableAccountId) {
+        this.name = name;
+        this.email = email;
+        this.phone = phone;
+        this.address = address;
+        this.taxId = taxId;
+        this.gstin = taxId;
+        this.payableAccountId = payableAccountId;
+    }
+
+    public String getSupplierCode() { return supplierCode; }
+    public void setSupplierCode(String supplierCode) { this.supplierCode = supplierCode; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getCompanyName() { return companyName; }
+    public void setCompanyName(String companyName) { this.companyName = companyName; }
+    public String getContactPerson() { return contactPerson; }
+    public void setContactPerson(String contactPerson) { this.contactPerson = contactPerson; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+    public String getCountry() { return country; }
+    public void setCountry(String country) { this.country = country; }
+    public String getState() { return state; }
+    public void setState(String state) { this.state = state; }
+    public String getTaxId() { return taxId; }
+    public void setTaxId(String taxId) { this.taxId = taxId; }
+    public String getGstin() { return gstin != null ? gstin : taxId; }
+    public void setGstin(String gstin) { this.gstin = gstin; }
+    public String getPan() { return pan; }
+    public void setPan(String pan) { this.pan = pan; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public BigDecimal getOpeningBalance() { return openingBalance != null ? openingBalance : BigDecimal.ZERO; }
+    public void setOpeningBalance(BigDecimal openingBalance) { this.openingBalance = openingBalance != null ? openingBalance : BigDecimal.ZERO; }
+    public String getPaymentTerms() { return paymentTerms; }
+    public void setPaymentTerms(String paymentTerms) { this.paymentTerms = paymentTerms; }
+    public UUID getPayableAccountId() { return payableAccountId; }
+    public void setPayableAccountId(UUID payableAccountId) { this.payableAccountId = payableAccountId; }
+}

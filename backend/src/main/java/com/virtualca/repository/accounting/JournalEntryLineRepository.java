@@ -1,0 +1,53 @@
+package com.virtualca.repository.accounting;
+
+import com.virtualca.model.accounting.JournalEntryLine;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+@Repository
+public interface JournalEntryLineRepository extends JpaRepository<JournalEntryLine, UUID> {
+    List<JournalEntryLine> findByJournalEntryIdOrderByLineNumberAsc(UUID journalEntryId);
+
+    @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND j.entryDate BETWEEN :startDate AND :endDate " +
+           "ORDER BY j.entryDate ASC, j.createdAt ASC, l.lineNumber ASC")
+    List<JournalEntryLine> findPostedLinesForAccountBetween(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND j.entryDate <= :endDate " +
+           "ORDER BY j.entryDate ASC, j.createdAt ASC, l.lineNumber ASC")
+    List<JournalEntryLine> findPostedLinesForAccountUpTo(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +
+           "ORDER BY j.entryDate ASC, j.createdAt ASC, l.lineNumber ASC")
+    List<JournalEntryLine> findAllPostedLinesForAccount(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId);
+
+    default List<JournalEntryLine> findPostedLinesForAccountAndDateRange(
+            UUID orgId, UUID accountId, LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null) {
+            return findPostedLinesForAccountBetween(orgId, accountId, startDate, endDate);
+        } else if (endDate != null) {
+            return findPostedLinesForAccountUpTo(orgId, accountId, endDate);
+        } else {
+            return findAllPostedLinesForAccount(orgId, accountId);
+        }
+    }
+}

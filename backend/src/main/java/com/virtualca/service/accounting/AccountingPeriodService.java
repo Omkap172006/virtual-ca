@@ -1,0 +1,303 @@
+package com.virtualca.service.accounting;
+
+import com.virtualca.dto.accounting.AccountingPeriodRequest;
+import com.virtualca.dto.accounting.AccountingPeriodResponse;
+import com.virtualca.dto.accounting.FinancialYearRequest;
+import com.virtualca.dto.accounting.FinancialYearResponse;
+import com.virtualca.exception.ResourceNotFoundException;
+import com.virtualca.model.accounting.AccountingPeriod;
+import com.virtualca.model.accounting.FinancialYear;
+import com.virtualca.repository.accounting.AccountingPeriodRepository;
+import com.virtualca.repository.accounting.FinancialYearRepository;
+import com.virtualca.service.AuditLogService;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.format.TextStyle;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class AccountingPeriodService {
+
+    private final FinancialYearRepository fyRepository;
+    private final AccountingPeriodRepository periodRepository;
+    private final AuditLogService auditLogService;
+
+    public AccountingPeriodService(FinancialYearRepository fyRepository,
+                                   AccountingPeriodRepository periodRepository,
+                                   AuditLogService auditLogService) {
+        this.fyRepository = fyRepository;
+        this.periodRepository = periodRepository;
+        this.auditLogService = auditLogService;
+    }
+
+    @Transactional
+    public FinancialYear initializeDefaultFinancialYear(UUID organizationId, String country) {
+        LocalDate now = LocalDate.now();
+        LocalDate startDate;
+        LocalDate endDate;
+        String name;
+
+        boolean isIndia = country == null || country.trim().equalsIgnoreCase("India");
+        if (isIndia) {
+            int startYear = now.getMonthValue() >= 4 ? now.getYear() : now.getYear() - 1;
+            startDate = LocalDate.of(startYear, 4, 1);
+            endDate = LocalDate.of(startYear + 1, 3, 31);
+            name = "FY " + startYear + "-" + String.valueOf(startYear + 1).substring(2);
+        } else {
+            startDate = LocalDate.of(now.getYear(), 1, 1);
+            endDate = LocalDate.of(now.getYear(), 12, 31);
+            name = "FY " + now.getYear();
+        }
+
+        Optional<FinancialYear> existing = fyRepository.findByOrganizationIdAndName(organizationId, name);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        FinancialYear fy = FinancialYear.builder()
+                .organizationId(organizationId)
+                .name(name)
+                .startDate(startDate)
+                .endDate(endDate)
+                .isClosed(false)
+                .build();
+        FinancialYear saved = fyRepository.save(fy);
+
+        generateMonthlyPeriods(organizationId, saved);
+        return saved;
+    }
+
+    private void generateMonthlyPeriods(UUID organizationId, FinancialYear fy) {
+        LocalDate current = fy.getStartDate();
+        int periodNum = 1;
+        while (!current.isAfter(fy.getEndDate())) {
+            LocalDate periodEnd = current.withDayOfMonth(current.lengthOfMonth());
+            if (periodEnd.isAfter(fy.getEndDate())) {
+                periodEnd = fy.getEndDate();
+            }
+            String periodName = current.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + current.getYear();
+
+            AccountingPeriod period = AccountingPeriod.builder()
+                    .organizationId(organizationId)
+                    .financialYearId(fy.getId())
+                    .periodNumber(periodNum++)
+                    .periodName(periodName)
+                    .startDate(current)
+                    .endDate(periodEnd)
+                    .isClosed(false)
+                    .build();
+            periodRepository.save(period);
+            current = periodEnd.plusDays(1);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<FinancialYearResponse> getFinancialYears(UUID organizationId) {
+        List<FinancialYear> years = fyRepository.findByOrganizationIdOrderByStartDateDesc(organizationId);
+        return years.stream().map(fy -> {
+            List<AccountingPeriod> periods = periodRepository
+                    .findByOrganizationIdAndFinancialYearIdOrderByPeriodNumberAsc(organizationId, fy.getId());
+            List<FinancialYearResponse.PeriodItem> periodItems = periods.stream()
+                    .map(p -> new FinancialYearResponse.PeriodItem(
+                            p.getId(), p.getPeriodNumber(), p.getPeriodName(), p.getStartDate(), p.getEndDate(), p.isClosed()))
+                    .collect(Collectors.toList());
+            return new FinancialYearResponse(
+                    fy.getId(), fy.getOrganizationId(), fy.getName(), fy.getStartDate(), fy.getEndDate(), fy.isClosed(), periodItems);
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public FinancialYearResponse createFinancialYear(UUID organizationId, FinancialYearRequest request,
+                                                     UUID actorUserId, String actorEmail) {
+        if (request.getStartDate().isAfter(request.getEndDate())) {
+            throw new IllegalArgumentException("Financial year start date cannot be after end date");
+        }
+
+        validateNoFinancialYearOverlap(organizationId, null, request.getStartDate(), request.getEndDate());
+
+        FinancialYear fy = FinancialYear.builder()
+                .organizationId(organizationId)
+                .name(request.getName().trim())
+                .startDate(request.getStartDate())
+                .endDate(request.getEndDate())
+                .isClosed(false)
+                .build();
+        FinancialYear saved = fyRepository.save(fy);
+        generateMonthlyPeriods(organizationId, saved);
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "FINANCIAL_YEAR_CREATED",
+                "Created financial year: " + saved.getName());
+
+        List<AccountingPeriod> periods = periodRepository
+                .findByOrganizationIdAndFinancialYearIdOrderByPeriodNumberAsc(organizationId, saved.getId());
+        List<FinancialYearResponse.PeriodItem> periodItems = periods.stream()
+                .map(p -> new FinancialYearResponse.PeriodItem(
+                        p.getId(), p.getPeriodNumber(), p.getPeriodName(), p.getStartDate(), p.getEndDate(), p.isClosed()))
+                .collect(Collectors.toList());
+
+        return new FinancialYearResponse(
+                saved.getId(), saved.getOrganizationId(), saved.getName(), saved.getStartDate(), saved.getEndDate(), saved.isClosed(), periodItems);
+    }
+
+    @Transactional
+    public FinancialYearResponse updateFinancialYear(UUID organizationId, UUID fyId, FinancialYearRequest request,
+                                                     UUID actorUserId, String actorEmail) {
+        FinancialYear fy = fyRepository.findById(fyId)
+                .filter(f -> f.getOrganizationId().equals(organizationId))
+                .orElseThrow(() -> new ResourceNotFoundException("Financial year not found with id: " + fyId));
+
+        if (request.getStartDate().isAfter(request.getEndDate())) {
+            throw new IllegalArgumentException("Financial year start date cannot be after end date");
+        }
+
+        validateNoFinancialYearOverlap(organizationId, fyId, request.getStartDate(), request.getEndDate());
+
+        fy.setName(request.getName().trim());
+        fy.setStartDate(request.getStartDate());
+        fy.setEndDate(request.getEndDate());
+
+        FinancialYear saved = fyRepository.save(fy);
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "FINANCIAL_YEAR_UPDATED",
+                "Updated financial year: " + saved.getName());
+
+        List<AccountingPeriod> periods = periodRepository
+                .findByOrganizationIdAndFinancialYearIdOrderByPeriodNumberAsc(organizationId, saved.getId());
+        List<FinancialYearResponse.PeriodItem> periodItems = periods.stream()
+                .map(p -> new FinancialYearResponse.PeriodItem(
+                        p.getId(), p.getPeriodNumber(), p.getPeriodName(), p.getStartDate(), p.getEndDate(), p.isClosed()))
+                .collect(Collectors.toList());
+
+        return new FinancialYearResponse(
+                saved.getId(), saved.getOrganizationId(), saved.getName(), saved.getStartDate(), saved.getEndDate(), saved.isClosed(), periodItems);
+    }
+
+    private void validateNoFinancialYearOverlap(UUID organizationId, UUID excludeFyId, LocalDate startDate, LocalDate endDate) {
+        List<FinancialYear> existingYears = fyRepository.findByOrganizationIdOrderByStartDateDesc(organizationId);
+        for (FinancialYear existing : existingYears) {
+            if (excludeFyId != null && existing.getId().equals(excludeFyId)) {
+                continue;
+            }
+            boolean overlaps = !(endDate.isBefore(existing.getStartDate()) || startDate.isAfter(existing.getEndDate()));
+            if (overlaps) {
+                throw new IllegalArgumentException(String.format(
+                        "Financial year dates (%s to %s) overlap with existing financial year '%s' (%s to %s)",
+                        startDate, endDate, existing.getName(), existing.getStartDate(), existing.getEndDate()));
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccountingPeriodResponse> getPeriods(UUID organizationId, UUID financialYearId) {
+        List<AccountingPeriod> periods;
+        if (financialYearId != null) {
+            periods = periodRepository.findByOrganizationIdAndFinancialYearIdOrderByPeriodNumberAsc(organizationId, financialYearId);
+        } else {
+            periods = periodRepository.findByOrganizationIdOrderByStartDateAsc(organizationId);
+        }
+        return periods.stream()
+                .map(p -> new AccountingPeriodResponse(
+                        p.getId(), p.getOrganizationId(), p.getFinancialYearId(),
+                        p.getPeriodNumber(), p.getPeriodName(), p.getStartDate(), p.getEndDate(), p.isClosed()))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AccountingPeriodResponse createPeriod(UUID organizationId, AccountingPeriodRequest request,
+                                                 UUID actorUserId, String actorEmail) {
+        if (request.getStartDate().isAfter(request.getEndDate())) {
+            throw new IllegalArgumentException("Period start date cannot be after end date");
+        }
+
+        FinancialYear fy = fyRepository.findById(request.getFinancialYearId())
+                .filter(f -> f.getOrganizationId().equals(organizationId))
+                .orElseThrow(() -> new ResourceNotFoundException("Financial year not found with id: " + request.getFinancialYearId()));
+
+        if (request.getStartDate().isBefore(fy.getStartDate()) || request.getEndDate().isAfter(fy.getEndDate())) {
+            throw new IllegalArgumentException(String.format(
+                    "Period dates (%s to %s) must fall within parent financial year '%s' (%s to %s)",
+                    request.getStartDate(), request.getEndDate(), fy.getName(), fy.getStartDate(), fy.getEndDate()));
+        }
+
+        AccountingPeriod period = AccountingPeriod.builder()
+                .organizationId(organizationId)
+                .financialYearId(fy.getId())
+                .periodNumber(request.getPeriodNumber())
+                .periodName(request.getPeriodName().trim())
+                .startDate(request.getStartDate())
+                .endDate(request.getEndDate())
+                .isClosed(false)
+                .build();
+
+        AccountingPeriod saved = periodRepository.save(period);
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "PERIOD_CREATED",
+                "Created accounting period: " + saved.getPeriodName() + " for FY " + fy.getName());
+
+        return new AccountingPeriodResponse(
+                saved.getId(), saved.getOrganizationId(), saved.getFinancialYearId(),
+                saved.getPeriodNumber(), saved.getPeriodName(), saved.getStartDate(), saved.getEndDate(), saved.isClosed());
+    }
+
+    @Transactional
+    public void closePeriod(UUID organizationId, UUID periodId, UUID actorUserId, String actorEmail) {
+        AccountingPeriod period = periodRepository.findById(periodId)
+                .filter(p -> p.getOrganizationId().equals(organizationId))
+                .orElseThrow(() -> new ResourceNotFoundException("Period not found with id: " + periodId));
+
+        period.setClosed(true);
+        periodRepository.save(period);
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "PERIOD_CLOSED",
+                "Closed accounting period: " + period.getPeriodName());
+    }
+
+    @Transactional
+    public void reopenPeriod(UUID organizationId, UUID periodId, UUID actorUserId, String actorEmail) {
+        AccountingPeriod period = periodRepository.findById(periodId)
+                .filter(p -> p.getOrganizationId().equals(organizationId))
+                .orElseThrow(() -> new ResourceNotFoundException("Period not found with id: " + periodId));
+
+        period.setClosed(false);
+        periodRepository.save(period);
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "PERIOD_REOPENED",
+                "Reopened accounting period: " + period.getPeriodName());
+    }
+
+    @Transactional(readOnly = true)
+    public void validatePeriodIsOpenForDate(UUID organizationId, LocalDate date) {
+        Optional<FinancialYear> fyOpt = fyRepository
+                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date);
+        if (fyOpt.isPresent() && fyOpt.get().isClosed()) {
+            throw new IllegalStateException("Accounting transaction date " + date +
+                    " falls into a closed financial year: " + fyOpt.get().getName() +
+                    ". Transactions are locked.");
+        }
+
+        Optional<AccountingPeriod> periodOpt = periodRepository
+                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date);
+        if (periodOpt.isPresent() && periodOpt.get().isClosed()) {
+            throw new IllegalStateException("Accounting transaction date " + date +
+                    " falls into a closed accounting period: " + periodOpt.get().getPeriodName() +
+                    ". Posting is locked.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findFinancialYearIdForDate(UUID organizationId, LocalDate date) {
+        return fyRepository
+                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date)
+                .map(FinancialYear::getId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findPeriodIdForDate(UUID organizationId, LocalDate date) {
+        return periodRepository
+                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date)
+                .map(AccountingPeriod::getId);
+    }
+}
+

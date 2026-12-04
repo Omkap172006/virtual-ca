@@ -1,0 +1,39 @@
+### Environment
+.env
+.env.*
+!.env.example
+!frontend/.env.example
+
+### Java
+/target/
+backend/target/
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/wrapper/maven-wrapper.properties
+
+### Maven Wrapper
+/mvnw
+/mvnw.cmd
+
+### Node
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+/.vite/
+frontend/.vite/
+
+### IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS and Logs
+.DS_Store
+Thumbs.db
+*.log
+hs_err_pid*
+replay_pid*
+backend-error.txt
+*.tsbuildinfo
