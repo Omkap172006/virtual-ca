@@ -70,6 +70,13 @@ public class GstDocumentLine {
     @Column(name = "itc_eligible", nullable = false)
     private boolean itcEligible = true;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "supply_category", nullable = false, length = 30)
+    private GstSupplyCategory supplyCategory = GstSupplyCategory.TAXABLE;
+
+    @Column(name = "itc_ineligible_reason", length = 50)
+    private String itcIneligibleReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -121,6 +128,10 @@ public class GstDocumentLine {
     public void setAccountId(UUID accountId) { this.accountId = accountId; }
     public boolean isItcEligible() { return itcEligible; }
     public void setItcEligible(boolean itcEligible) { this.itcEligible = itcEligible; }
+    public GstSupplyCategory getSupplyCategory() { return supplyCategory; }
+    public void setSupplyCategory(GstSupplyCategory supplyCategory) { this.supplyCategory = supplyCategory; }
+    public String getItcIneligibleReason() { return itcIneligibleReason; }
+    public void setItcIneligibleReason(String itcIneligibleReason) { this.itcIneligibleReason = itcIneligibleReason; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

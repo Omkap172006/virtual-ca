@@ -57,6 +57,7 @@ class GstDocumentServiceTest {
     @Mock private GstTaxRateRepository taxRateRepository;
     @Mock private DoubleEntryAccountingEngine accountingEngine;
     @Mock private AccountingPeriodService periodService;
+    @Mock private GstReturnPeriodService returnPeriodService;
     @Mock private AuditLogService auditLogService;
 
     private GstDocumentService service;
@@ -70,7 +71,7 @@ class GstDocumentServiceTest {
         service = new GstDocumentService(
                 documentRepository, lineRepository, sequenceRepository, hsnSacRepository, settingsRepository,
                 customerRepository, supplierRepository, accountRepository, calcService,
-                accountingEngine, periodService, auditLogService);
+                accountingEngine, periodService, returnPeriodService, auditLogService);
         orgId = UUID.randomUUID();
         userId = UUID.randomUUID();
 

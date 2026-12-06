@@ -49,6 +49,7 @@ public class GstDocumentService {
     private final GstCalculationService calculationService;
     private final DoubleEntryAccountingEngine accountingEngine;
     private final AccountingPeriodService periodService;
+    private final GstReturnPeriodService returnPeriodService;
     private final AuditLogService auditLogService;
 
     public GstDocumentService(GstDocumentRepository documentRepository,
@@ -62,6 +63,7 @@ public class GstDocumentService {
                               GstCalculationService calculationService,
                               DoubleEntryAccountingEngine accountingEngine,
                               AccountingPeriodService periodService,
+                              GstReturnPeriodService returnPeriodService,
                               AuditLogService auditLogService) {
         this.documentRepository = documentRepository;
         this.lineRepository = lineRepository;
@@ -74,6 +76,7 @@ public class GstDocumentService {
         this.calculationService = calculationService;
         this.accountingEngine = accountingEngine;
         this.periodService = periodService;
+        this.returnPeriodService = returnPeriodService;
         this.auditLogService = auditLogService;
     }
 
@@ -296,6 +299,7 @@ public class GstDocumentService {
         }
 
         periodService.validatePeriodIsOpenForDate(organizationId, doc.getDocumentDate());
+        returnPeriodService.validatePeriodOpenForPosting(organizationId, doc.getDocumentDate());
         validateRegistrationRules(organizationId, doc.getDocumentType(),
                 doc.getCgstTotal(), doc.getSgstTotal(), doc.getIgstTotal(), doc.getCessTotal());
         validateOriginalDocument(organizationId, doc.getDocumentType(), doc.getPartyId(),
@@ -342,6 +346,7 @@ public class GstDocumentService {
 
         LocalDate reversalDate = LocalDate.now();
         periodService.validatePeriodIsOpenForDate(organizationId, reversalDate);
+        returnPeriodService.validatePeriodOpenForPosting(organizationId, reversalDate);
 
         JournalEntryResponse revJe = accountingEngine.reverseJournalEntry(
                 organizationId, original.getJournalEntryId(), reason, actorUserId, actorEmail);

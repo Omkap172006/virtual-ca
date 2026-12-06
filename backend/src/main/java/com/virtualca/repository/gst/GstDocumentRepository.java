@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -85,4 +86,20 @@ public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> 
             @Param("partyId") UUID partyId,
             @Param("search") String search,
             Pageable pageable);
+
+    @Query("""
+            SELECT d FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.documentType IN :docTypes
+              AND d.status IN :statuses
+              AND d.documentDate >= :startDate
+              AND d.documentDate <= :endDate
+            ORDER BY d.documentDate ASC, d.createdAt ASC
+            """)
+    List<GstDocument> findForPeriodAndTypes(
+            @Param("orgId") UUID orgId,
+            @Param("docTypes") Collection<GstDocumentType> docTypes,
+            @Param("statuses") Collection<GstDocumentStatus> statuses,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
 }
