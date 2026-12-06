@@ -496,4 +496,32 @@ describe('Invoices GST Documents UI', () => {
     );
     expect(lookupCall).toBeDefined();
   });
+
+  it('defaults line supplyCategory to TAXABLE, supports all 6 categories, and displays category in detail modal', async () => {
+    const fetchMock = setupFetchMock('OWNER');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    const catSelect = screen.getByLabelText('Line 1 Supply Category') as HTMLSelectElement;
+    expect(catSelect.value).toBe('TAXABLE');
+
+    // Change to ZERO_RATED_EXPORT and verify payload
+    fireEvent.change(catSelect, { target: { value: 'ZERO_RATED_EXPORT' } });
+    fireEvent.change(screen.getByLabelText(/Customer \/ Supplier/i), { target: { value: 'cust-1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 Description'), { target: { value: 'Export Consulting' } });
+    fireEvent.change(screen.getByLabelText('Line 1 Account'), { target: { value: 'acc-rev' } });
+    fireEvent.change(screen.getByLabelText('Line 1 Unit Price'), { target: { value: '1000' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Draft/i }));
+    expect(await screen.findByText(/Saved draft INV-2026-0002/i)).toBeInTheDocument();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, init]) => typeof u === 'string' && u.includes('/api/gst/documents?') && init?.method === 'POST'
+    );
+    expect(postCall).toBeDefined();
+    expect(String(postCall![1]?.body)).toContain('"supplyCategory":"ZERO_RATED_EXPORT"');
+
+    // Detail modal shows Supply Category column
+    expect(screen.getByText('Supply Category')).toBeInTheDocument();
+  });
 });

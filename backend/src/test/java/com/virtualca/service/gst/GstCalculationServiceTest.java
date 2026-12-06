@@ -2,6 +2,7 @@ package com.virtualca.service.gst;
 
 import com.virtualca.dto.gst.GstCalculationResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
+import com.virtualca.model.gst.GstSupplyCategory;
 import com.virtualca.model.gst.GstSupplyType;
 import com.virtualca.model.gst.GstTaxRate;
 import com.virtualca.repository.gst.GstTaxRateRepository;
@@ -109,5 +110,42 @@ class GstCalculationServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.calculate(orgId, LocalDate.of(2026, 4, 1), "27", "27", List.of(line)));
+    }
+
+    @Test
+    void calculate_supplyCategoryDefaultsAndRejectsNonZeroTaxOnExemptNilNonGst() {
+        GstDocumentLineRequest taxableDefault = new GstDocumentLineRequest();
+        taxableDefault.setDescription("Standard");
+        taxableDefault.setQuantity(BigDecimal.ONE);
+        taxableDefault.setUnitPrice(new BigDecimal("100.00"));
+        taxableDefault.setSupplyCategory(null);
+        taxableDefault.setAccountId(UUID.randomUUID());
+
+        GstCalculationResponse defRes = service.calculate(orgId, LocalDate.of(2026, 4, 1), "27", "27", List.of(taxableDefault));
+        assertEquals(GstSupplyCategory.TAXABLE, defRes.getLines().get(0).getSupplyCategory());
+
+        GstDocumentLineRequest exportLine = new GstDocumentLineRequest();
+        exportLine.setDescription("Export service");
+        exportLine.setQuantity(BigDecimal.ONE);
+        exportLine.setUnitPrice(new BigDecimal("1000.00"));
+        exportLine.setSupplyCategory(GstSupplyCategory.ZERO_RATED_EXPORT);
+        exportLine.setTaxRatePercent(new BigDecimal("18.00"));
+        exportLine.setAccountId(UUID.randomUUID());
+
+        GstCalculationResponse expRes = service.calculate(orgId, LocalDate.of(2026, 4, 1), "27", "97", List.of(exportLine));
+        assertEquals(GstSupplyCategory.ZERO_RATED_EXPORT, expRes.getLines().get(0).getSupplyCategory());
+
+        for (GstSupplyCategory zeroCat : List.of(GstSupplyCategory.NIL_RATED, GstSupplyCategory.EXEMPT, GstSupplyCategory.NON_GST)) {
+            GstDocumentLineRequest badLine = new GstDocumentLineRequest();
+            badLine.setDescription("Invalid taxed " + zeroCat);
+            badLine.setQuantity(BigDecimal.ONE);
+            badLine.setUnitPrice(new BigDecimal("100.00"));
+            badLine.setSupplyCategory(zeroCat);
+            badLine.setTaxRatePercent(new BigDecimal("5.00"));
+            badLine.setAccountId(UUID.randomUUID());
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.calculate(orgId, LocalDate.of(2026, 4, 1), "27", "27", List.of(badLine)));
+        }
     }
 }

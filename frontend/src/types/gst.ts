@@ -128,6 +128,7 @@ export interface GstDocumentLineRequest {
   cessPercent?: number;
   accountId: string;
   itcEligible?: boolean;
+  supplyCategory?: GstSupplyCategory;
 }
 
 export interface GstDocumentRequest {
@@ -163,6 +164,7 @@ export interface GstDocumentLineResponse {
   lineTotal: number;
   accountId: string;
   itcEligible: boolean;
+  supplyCategory?: GstSupplyCategory;
 }
 
 export interface GstDocumentResponse {

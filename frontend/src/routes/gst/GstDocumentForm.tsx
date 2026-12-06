@@ -9,6 +9,7 @@ import {
   GstDocumentType,
   GstHsnSacCode,
   GstOriginalDocumentOption,
+  GstSupplyCategory,
   GstTaxRate,
   PaginatedGstOriginalDocuments,
 } from '../../types/gst';
@@ -54,6 +55,15 @@ const isCreditOrDebitNote = (t: GstDocumentType): boolean =>
   t === 'SALES_DEBIT_NOTE' ||
   t === 'PURCHASE_DEBIT_NOTE';
 
+const SUPPLY_CATEGORIES: GstSupplyCategory[] = [
+  'TAXABLE',
+  'ZERO_RATED_EXPORT',
+  'ZERO_RATED_SEZ',
+  'NIL_RATED',
+  'EXEMPT',
+  'NON_GST',
+];
+
 const createEmptyLine = (defaultAccountId = ''): GstDocumentLineRequest => ({
   description: '',
   hsnSacCode: '',
@@ -63,6 +73,7 @@ const createEmptyLine = (defaultAccountId = ''): GstDocumentLineRequest => ({
   taxRateId: null,
   accountId: defaultAccountId,
   itcEligible: true,
+  supplyCategory: 'TAXABLE',
 });
 
 export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
@@ -113,6 +124,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
         taxRateId: l.taxRateId || null,
         accountId: l.accountId,
         itcEligible: l.itcEligible,
+        supplyCategory: l.supplyCategory || 'TAXABLE',
       }));
     }
     return [createEmptyLine(accounts[0]?.id || '')];
@@ -286,6 +298,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       taxRateId: l.taxRateId || null,
       accountId: l.accountId,
       itcEligible: salesSide ? true : l.itcEligible !== false,
+      supplyCategory: l.supplyCategory || 'TAXABLE',
     })),
   });
 
@@ -515,6 +528,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                 <th>{t('gstDocs.unitPrice', 'Unit Price')} *</th>
                 <th>{t('gstDocs.discount', 'Discount')}</th>
                 <th>{t('gstDocs.account', 'Ledger Account')} *</th>
+                <th>{t('gstDocs.supplyCategory', 'Supply Category')}</th>
                 <th>{t('gstDocs.taxRate', 'GST Rate')}</th>
                 {!salesSide && <th>{t('gstDocs.itcEligible', 'ITC Eligible')}</th>}
                 <th>{t('gst.common.actions', 'Actions')}</th>
@@ -589,6 +603,27 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
                           {acc.accountCode} - {acc.accountName}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      aria-label={`Line ${idx + 1} Supply Category`}
+                      value={line.supplyCategory || 'TAXABLE'}
+                      onChange={(e) => {
+                        const nextCat = e.target.value as GstSupplyCategory;
+                        const zeroOnly =
+                          nextCat === 'NIL_RATED' || nextCat === 'EXEMPT' || nextCat === 'NON_GST';
+                        updateLine(idx, {
+                          supplyCategory: nextCat,
+                          taxRateId: zeroOnly ? null : line.taxRateId,
+                        });
+                      }}
+                    >
+                      {SUPPLY_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {t(`gstDocs.supplyCategories.${cat}`, cat)}
                         </option>
                       ))}
                     </select>

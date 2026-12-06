@@ -1,5 +1,6 @@
 package com.virtualca.dto.gst;
 
+import com.virtualca.model.gst.GstSupplyCategory;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ public class GstDocumentLineResponse {
     private BigDecimal lineTotal;
     private UUID accountId;
     private boolean itcEligible;
+    private GstSupplyCategory supplyCategory;
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
@@ -63,4 +65,6 @@ public class GstDocumentLineResponse {
     public void setAccountId(UUID accountId) { this.accountId = accountId; }
     public boolean isItcEligible() { return itcEligible; }
     public void setItcEligible(boolean itcEligible) { this.itcEligible = itcEligible; }
+    public GstSupplyCategory getSupplyCategory() { return supplyCategory; }
+    public void setSupplyCategory(GstSupplyCategory supplyCategory) { this.supplyCategory = supplyCategory; }
 }

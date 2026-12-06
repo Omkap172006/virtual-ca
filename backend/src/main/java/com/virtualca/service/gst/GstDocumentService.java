@@ -413,6 +413,9 @@ public class GstDocumentService {
                 revLine.setLineTotal(origLine.getLineTotal().negate());
                 revLine.setAccountId(origLine.getAccountId());
                 revLine.setItcEligible(origLine.isItcEligible());
+                revLine.setSupplyCategory(origLine.getSupplyCategory() != null
+                        ? origLine.getSupplyCategory()
+                        : GstSupplyCategory.TAXABLE);
                 reversal.addLine(revLine);
             }
         }
@@ -737,6 +740,7 @@ public class GstDocumentService {
             line.setLineTotal(lr.getLineTotal());
             line.setAccountId(lr.getAccountId());
             line.setItcEligible(lr.isItcEligible());
+            line.setSupplyCategory(lr.getSupplyCategory() != null ? lr.getSupplyCategory() : GstSupplyCategory.TAXABLE);
             doc.addLine(line);
         }
     }
@@ -827,6 +831,7 @@ public class GstDocumentService {
         r.setLineTotal(l.getLineTotal());
         r.setAccountId(l.getAccountId());
         r.setItcEligible(l.isItcEligible());
+        r.setSupplyCategory(l.getSupplyCategory() != null ? l.getSupplyCategory() : GstSupplyCategory.TAXABLE);
         return r;
     }
 

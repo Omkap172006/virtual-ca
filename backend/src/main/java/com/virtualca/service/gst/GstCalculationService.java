@@ -3,6 +3,7 @@ package com.virtualca.service.gst;
 import com.virtualca.dto.gst.GstCalculationResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
 import com.virtualca.dto.gst.GstDocumentLineResponse;
+import com.virtualca.model.gst.GstSupplyCategory;
 import com.virtualca.model.gst.GstSupplyType;
 import com.virtualca.model.gst.GstTaxRate;
 import com.virtualca.repository.gst.GstTaxRateRepository;
@@ -78,6 +79,17 @@ public class GstCalculationService {
             BigDecimal taxableValue = scale2(lineGross.subtract(discount));
 
             ResolvedRate resolved = resolveRate(organizationId, documentDate, req);
+            GstSupplyCategory supplyCategory = req.getSupplyCategory() != null
+                    ? req.getSupplyCategory()
+                    : GstSupplyCategory.TAXABLE;
+            if ((supplyCategory == GstSupplyCategory.NIL_RATED
+                    || supplyCategory == GstSupplyCategory.EXEMPT
+                    || supplyCategory == GstSupplyCategory.NON_GST)
+                    && (resolved.ratePercent.compareTo(BigDecimal.ZERO) > 0
+                    || resolved.cessPercent.compareTo(BigDecimal.ZERO) > 0)) {
+                throw new IllegalArgumentException(
+                        "Tax rate and cess must be 0% for " + supplyCategory + " supplies on line " + lineNum);
+            }
             BigDecimal totalGst = scale2(taxableValue.multiply(resolved.ratePercent).divide(HUNDRED, 4, RoundingMode.HALF_UP));
             BigDecimal cgst = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
             BigDecimal sgst = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -112,6 +124,7 @@ public class GstCalculationService {
             lineResp.setLineTotal(lineTotal);
             lineResp.setAccountId(req.getAccountId());
             lineResp.setItcEligible(req.getItcEligible() == null || req.getItcEligible());
+            lineResp.setSupplyCategory(supplyCategory);
 
             computedLines.add(lineResp);
 

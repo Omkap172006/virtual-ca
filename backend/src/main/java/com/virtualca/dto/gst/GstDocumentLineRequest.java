@@ -1,5 +1,6 @@
 package com.virtualca.dto.gst;
 
+import com.virtualca.model.gst.GstSupplyCategory;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -39,6 +40,8 @@ public class GstDocumentLineRequest {
 
     private Boolean itcEligible = Boolean.TRUE;
 
+    private GstSupplyCategory supplyCategory = GstSupplyCategory.TAXABLE;
+
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public String getHsnSacCode() { return hsnSacCode; }
@@ -59,4 +62,6 @@ public class GstDocumentLineRequest {
     public void setAccountId(UUID accountId) { this.accountId = accountId; }
     public Boolean getItcEligible() { return itcEligible; }
     public void setItcEligible(Boolean itcEligible) { this.itcEligible = itcEligible; }
+    public GstSupplyCategory getSupplyCategory() { return supplyCategory; }
+    public void setSupplyCategory(GstSupplyCategory supplyCategory) { this.supplyCategory = supplyCategory; }
 }

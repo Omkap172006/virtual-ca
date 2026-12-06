@@ -52,7 +52,34 @@ describe('TaxCompliance GSTR-1, GSTR-3B & Reconciliation UI', () => {
         url.includes('/api/gst/tax-rates') ||
         url.includes('/api/gst/hsn-sac')
       ) {
-        return new Response(JSON.stringify(url.includes('/settings') ? null : []), { status: 200 });
+        return new Response(
+          JSON.stringify(url.includes('/settings') ? { id: 's1', filingFrequency: 'MONTHLY' } : []),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/accounting/financial-years')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'fy-2026', yearName: 'FY 2026-27', startDate: '2026-04-01', endDate: '2027-03-31', isClosed: false },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/returns/periods/generate')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: period1,
+              organizationId: orgId,
+              periodCode: '2026-04',
+              filingFrequency: 'MONTHLY',
+              startDate: '2026-04-01',
+              endDate: '2026-04-30',
+              status: 'OPEN',
+            },
+          ]),
+          { status: 201 }
+        );
       }
       if (url.includes('/api/gst/returns/periods')) {
         return new Response(
@@ -418,5 +445,36 @@ describe('TaxCompliance GSTR-1, GSTR-3B & Reconciliation UI', () => {
     expect(await screen.findByText('जनरल लेजर बनाम वैधानिक रिटर्न मिलान')).toBeInTheDocument();
     await i18n.changeLanguage('mr');
     expect(await screen.findByText('जनरल लेजर विरुद्ध वैधानिक रिटर्न जुळवणी')).toBeInTheDocument();
+  });
+
+  it('allows OWNER to generate GST return periods and hides generator from MEMBER', async () => {
+    const fetchMock = setupFetchMock('OWNER');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('tab', { name: /GSTR-1 Preparation/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /\+ Generate Return Periods/i }));
+
+    expect(await screen.findByText(/FY 2026-27/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Generate Periods$/i }));
+
+    expect(await screen.findByText(/GST return periods refreshed successfully/i)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([u, init]) =>
+          typeof u === 'string' &&
+          u.includes('/api/gst/returns/periods/generate') &&
+          u.includes('financialYearId=fy-2026') &&
+          init?.method === 'POST'
+      )
+    ).toBe(true);
+  });
+
+  it('hides return period generator from MEMBER role', async () => {
+    setupFetchMock('MEMBER');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('tab', { name: /GSTR-1 Preparation/i }));
+    expect(await screen.findByText('INV-2026-0001')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /\+ Generate Return Periods/i })).not.toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useApi } from '../../hooks/useApi';
+import { GstReturnPeriodGenerator } from './GstReturnPeriodGenerator';
 import {
   Gstr3bReportResponse,
   GstReturnPeriod,
@@ -214,6 +215,14 @@ export const Gstr3bView: React.FC = () => {
                 </option>
               ))}
             </select>
+            <GstReturnPeriodGenerator
+              onPeriodsGenerated={(list) => {
+                setPeriods(list);
+                if (list.length > 0 && !selectedPeriodId) {
+                  setSelectedPeriodId(list[0].id);
+                }
+              }}
+            />
           </div>
         </div>
       </div>

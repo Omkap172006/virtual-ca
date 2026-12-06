@@ -97,6 +97,7 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
               <th>#</th>
               <th>{t('gstDocs.description', 'Description')}</th>
               <th>{t('gstDocs.hsnSac', 'HSN / SAC')}</th>
+              <th>{t('gstDocs.supplyCategory', 'Supply Category')}</th>
               <th>{t('gstDocs.qty', 'Qty')}</th>
               <th>{t('gstDocs.unitPrice', 'Unit Price')}</th>
               <th>{t('gstDocs.taxable', 'Taxable Amount')}</th>
@@ -113,6 +114,7 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
                 <td>{line.lineNumber}</td>
                 <td>{line.description}</td>
                 <td>{line.hsnSacCode || '—'}</td>
+                <td>{t(`gstDocs.supplyCategories.${line.supplyCategory || 'TAXABLE'}`, line.supplyCategory || 'TAXABLE')}</td>
                 <td>{line.quantity}</td>
                 <td>₹{Number(line.unitPrice).toFixed(2)}</td>
                 <td>₹{Number(line.taxableValue).toFixed(2)}</td>
