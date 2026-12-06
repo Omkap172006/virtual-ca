@@ -409,3 +409,234 @@ export interface GstItcMatchUpdateRequest {
   ineligibleReason?: string;
   notes?: string;
 }
+
+export type GstReturnType = 'GSTR1' | 'GSTR3B';
+
+export interface GstReturnSubmission {
+  id: string;
+  organizationId: string;
+  returnPeriodId: string;
+  returnType: GstReturnType;
+  revisionNumber: number;
+  status: GstReturnSubmissionStatus;
+  payloadJson?: string | null;
+  filingReference?: string | null;
+  generatedBy?: string | null;
+  generatedAt?: string | null;
+  finalizedBy?: string | null;
+  finalizedAt?: string | null;
+}
+
+export interface Gstr1B2bSupplyRow {
+  documentId: string;
+  documentNumber: string;
+  documentDate: string;
+  receiverGstin: string;
+  receiverName: string;
+  placeOfSupplyStateCode: string;
+  supplyType: GstSupplyType;
+  reverseCharge: boolean;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+  invoiceValue: number;
+}
+
+export interface Gstr1B2cLargeRow {
+  documentId: string;
+  documentNumber: string;
+  documentDate: string;
+  placeOfSupplyStateCode: string;
+  taxableValue: number;
+  igst: number;
+  cess: number;
+  invoiceValue: number;
+}
+
+export interface Gstr1B2cSmallRow {
+  placeOfSupplyStateCode: string;
+  supplyType: GstSupplyType;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+  documentCount: number;
+}
+
+export interface Gstr1CreditDebitNoteRow {
+  documentId: string;
+  documentType: GstDocumentType;
+  documentNumber: string;
+  documentDate: string;
+  originalDocumentId?: string | null;
+  receiverGstin?: string | null;
+  receiverName: string;
+  placeOfSupplyStateCode: string;
+  registeredParty: boolean;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+  noteValue: number;
+}
+
+export interface Gstr1HsnSummaryRow {
+  hsnSacCode: string;
+  taxRatePercent: number;
+  totalQuantity: number;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+}
+
+export interface Gstr1DocumentSummaryRow {
+  documentType: GstDocumentType;
+  totalIssuedCount: number;
+  postedCount: number;
+  cancelledCount: number;
+  reversedCount: number;
+  minDocumentNumber?: string | null;
+  maxDocumentNumber?: string | null;
+}
+
+export type GstSupplyCategory =
+  | 'TAXABLE'
+  | 'ZERO_RATED_EXPORT'
+  | 'ZERO_RATED_SEZ'
+  | 'NIL_RATED'
+  | 'EXEMPT'
+  | 'NON_GST';
+
+export interface Gstr1UnsupportedSupplyRow {
+  documentId: string;
+  documentNumber: string;
+  documentType: GstDocumentType;
+  status: GstDocumentStatus;
+  supplyCategory: GstSupplyCategory;
+  reason: string;
+}
+
+export interface Gstr1ReportResponse {
+  returnPeriodId: string;
+  periodCode: string;
+  startDate: string;
+  endDate: string;
+  b2bSupplies: Gstr1B2bSupplyRow[];
+  b2cLargeSupplies: Gstr1B2cLargeRow[];
+  b2cSmallSupplies: Gstr1B2cSmallRow[];
+  creditDebitNotes: Gstr1CreditDebitNoteRow[];
+  hsnSummary: Gstr1HsnSummaryRow[];
+  documentSummary: Gstr1DocumentSummaryRow[];
+  unsupportedOrIncompleteSupplies: Gstr1UnsupportedSupplyRow[];
+  totalTaxableValue: number;
+  totalCgst: number;
+  totalSgst: number;
+  totalIgst: number;
+  totalCess: number;
+}
+
+export interface Gstr3bTaxBreakup {
+  taxableValue: number;
+  igst: number;
+  cgst: number;
+  sgst: number;
+  cess: number;
+}
+
+export interface Gstr3bUtilizationResult {
+  igstPaidByIgstItc: number;
+  cgstPaidByIgstItc: number;
+  sgstPaidByIgstItc: number;
+  cgstPaidByCgstItc: number;
+  igstPaidByCgstItc: number;
+  sgstPaidBySgstItc: number;
+  igstPaidBySgstItc: number;
+  cessPaidByCessItc: number;
+  totalItcUtilized: number;
+  cashPayableOutputCgst: number;
+  cashPayableOutputSgst: number;
+  cashPayableOutputIgst: number;
+  cashPayableOutputCess: number;
+  cashPayableRcmCgst: number;
+  cashPayableRcmSgst: number;
+  cashPayableRcmIgst: number;
+  cashPayableRcmCess: number;
+  totalCashPayable: number;
+  remainingItcCgst: number;
+  remainingItcSgst: number;
+  remainingItcIgst: number;
+  remainingItcCess: number;
+}
+
+export interface Gstr3bReportResponse {
+  returnPeriodId: string;
+  periodCode: string;
+  startDate: string;
+  endDate: string;
+  table31: {
+    outwardTaxableSupplies: Gstr3bTaxBreakup;
+    outwardZeroRatedSupplies: Gstr3bTaxBreakup;
+    outwardNilExemptNonGstSupplies: Gstr3bTaxBreakup;
+    inwardReverseChargeSupplies: Gstr3bTaxBreakup;
+  };
+  table32: {
+    unregisteredInterStateTaxableValue: number;
+    unregisteredInterStateIgst: number;
+  };
+  table4: {
+    rcmEligibleItcCgst: number;
+    rcmEligibleItcSgst: number;
+    rcmEligibleItcIgst: number;
+    rcmEligibleItcCess: number;
+    otherEligibleItcCgst: number;
+    otherEligibleItcSgst: number;
+    otherEligibleItcIgst: number;
+    otherEligibleItcCess: number;
+    reversedItcCgst: number;
+    reversedItcSgst: number;
+    reversedItcIgst: number;
+    reversedItcCess: number;
+    netClaimableItcCgst: number;
+    netClaimableItcSgst: number;
+    netClaimableItcIgst: number;
+    netClaimableItcCess: number;
+    pendingReviewItcCgst: number;
+    pendingReviewItcSgst: number;
+    pendingReviewItcIgst: number;
+    pendingReviewItcCess: number;
+    ineligibleItcCgst: number;
+    ineligibleItcSgst: number;
+    ineligibleItcIgst: number;
+    ineligibleItcCess: number;
+  };
+  table5: {
+    inwardExemptSupplies: number;
+    inwardNilRatedSupplies: number;
+    inwardNonGstSupplies: number;
+  };
+  table61Utilization: Gstr3bUtilizationResult;
+  statutoryReviewComplete: boolean;
+}
+
+export interface GstGlReconciliationLine {
+  taxHead: string;
+  glAccountId?: string | null;
+  accountingLedgerBalance: number;
+  statutoryReturnAmount: number;
+  difference: number;
+  status: 'MATCHED' | 'MISMATCH' | 'UNMAPPED' | string;
+  sourceDocumentIds: string[];
+}
+
+export interface GstGlReconciliationResponse {
+  returnPeriodId: string;
+  periodCode: string;
+  lines: GstGlReconciliationLine[];
+  allMatched: boolean;
+}

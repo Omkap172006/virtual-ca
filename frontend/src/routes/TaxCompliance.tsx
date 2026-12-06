@@ -16,8 +16,11 @@ import { GstSettingsView } from './gst/GstSettingsView';
 import { GstTaxRatesView } from './gst/GstTaxRatesView';
 import { GstHsnSacView } from './gst/GstHsnSacView';
 import { GstItcView } from './gst/GstItcView';
+import { Gstr1View } from './gst/Gstr1View';
+import { Gstr3bView } from './gst/Gstr3bView';
+import { GstReturnHistoryAndReconView } from './gst/GstReturnHistoryAndReconView';
 
-type GstTab = 'settings' | 'taxRates' | 'hsnSac' | 'itc';
+type GstTab = 'settings' | 'taxRates' | 'hsnSac' | 'itc' | 'gstr1' | 'gstr3b' | 'returnHistory';
 
 export const TaxCompliance: React.FC = () => {
   const { t } = useTranslation();
@@ -167,6 +170,33 @@ export const TaxCompliance: React.FC = () => {
           >
             {t('gst.tabs.itc', 'ITC Register & Reconciliation')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'gstr1'}
+            className={`tab-btn ${activeTab === 'gstr1' ? 'active' : ''}`}
+            onClick={() => setActiveTab('gstr1')}
+          >
+            {t('gst.tabs.gstr1', 'GSTR-1 Preparation')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'gstr3b'}
+            className={`tab-btn ${activeTab === 'gstr3b' ? 'active' : ''}`}
+            onClick={() => setActiveTab('gstr3b')}
+          >
+            {t('gst.tabs.gstr3b', 'GSTR-3B Preparation')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'returnHistory'}
+            className={`tab-btn ${activeTab === 'returnHistory' ? 'active' : ''}`}
+            onClick={() => setActiveTab('returnHistory')}
+          >
+            {t('gst.tabs.returnHistory', 'Reconciliation & History')}
+          </button>
         </div>
       </div>
 
@@ -208,6 +238,9 @@ export const TaxCompliance: React.FC = () => {
             />
           )}
           {activeTab === 'itc' && <GstItcView />}
+          {activeTab === 'gstr1' && <Gstr1View />}
+          {activeTab === 'gstr3b' && <Gstr3bView />}
+          {activeTab === 'returnHistory' && <GstReturnHistoryAndReconView />}
         </>
       )}
     </div>
