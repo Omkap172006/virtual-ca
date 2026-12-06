@@ -3,16 +3,12 @@ package com.virtualca.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.virtualca.config.SecurityConfig;
 import com.virtualca.dto.PaginatedResponse;
-import com.virtualca.dto.gst.GstItcAdjustmentRequest;
-import com.virtualca.dto.gst.GstItcAdjustmentResponse;
-import com.virtualca.dto.gst.GstItcRegisterResponse;
-import com.virtualca.dto.gst.GstReturnPeriodResponse;
+import com.virtualca.dto.gst.*;
 import com.virtualca.exception.GlobalExceptionHandler;
 import com.virtualca.model.gst.*;
 import com.virtualca.security.JwtTokenProvider;
 import com.virtualca.security.OrganizationSecurityEvaluator;
-import com.virtualca.service.gst.GstItcService;
-import com.virtualca.service.gst.GstReturnPeriodService;
+import com.virtualca.service.gst.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +38,8 @@ class GstReturnAndItcControllerTest {
     @Autowired private ObjectMapper objectMapper;
 
     @MockBean private GstReturnPeriodService periodService;
+    @MockBean private GstReturnSubmissionService submissionService;
+    @MockBean private GstGlReconciliationService reconciliationService;
     @MockBean private GstItcService itcService;
     @MockBean private JwtTokenProvider jwtTokenProvider;
     @MockBean(name = "orgSecurity") private OrganizationSecurityEvaluator orgSecurity;
@@ -133,5 +131,71 @@ class GstReturnAndItcControllerTest {
                         .param("returnPeriodId", periodId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.periodCode").value("2026-04"));
+    }
+
+    @Test
+    void gstr1Gstr3bReconciliationAndHistoryEndpoints_enforceSecurityAndReturnData() throws Exception {
+        UUID periodId = UUID.randomUUID();
+        when(orgSecurity.hasAccess(any(), eq(orgId), any())).thenReturn(false);
+
+        mockMvc.perform(get("/api/gst/returns/gstr1")
+                        .header("Authorization", "Bearer " + validToken)
+                        .param("organizationId", orgId.toString())
+                        .param("returnPeriodId", periodId.toString()))
+                .andExpect(status().isForbidden());
+
+        when(orgSecurity.hasAccess(any(), eq(orgId), eq(orgId))).thenReturn(true);
+        when(orgSecurity.hasRole(any(), eq(orgId), eq(orgId), eq("OWNER"), eq("ADMIN"))).thenReturn(true);
+
+        when(submissionService.getGstr1View(orgId, periodId)).thenReturn(new Gstr1ReportResponse(
+                periodId, "2026-04", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                new BigDecimal("1000.00"), new BigDecimal("90.00"), new BigDecimal("90.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO));
+
+        mockMvc.perform(get("/api/gst/returns/gstr1")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("returnPeriodId", periodId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.periodCode").value("2026-04"));
+
+        when(submissionService.finalizeReturn(eq(orgId), eq(periodId), eq(GstReturnType.GSTR1), eq("ARN-123"), eq(userId), any()))
+                .thenReturn(new GstReturnSubmissionResponse(
+                        UUID.randomUUID(), orgId, periodId, GstReturnType.GSTR1, 1,
+                        GstReturnSubmissionStatus.FINALIZED, "{}", "ARN-123",
+                        userId, OffsetDateTime.now(), userId, OffsetDateTime.now()));
+
+        GstReturnFinalizeRequest finReq = new GstReturnFinalizeRequest();
+        finReq.setFilingReference("ARN-123");
+        mockMvc.perform(post("/api/gst/returns/gstr1/finalize")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("returnPeriodId", periodId.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(finReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FINALIZED"))
+                .andExpect(jsonPath("$.filingReference").value("ARN-123"));
+
+        when(reconciliationService.reconcilePeriod(orgId, periodId))
+                .thenReturn(new GstGlReconciliationResponse(periodId, "2026-04", List.of(), true));
+        mockMvc.perform(get("/api/gst/returns/reconciliation")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("returnPeriodId", periodId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allMatched").value(true));
+
+        when(submissionService.getHistory(orgId, periodId)).thenReturn(List.of());
+        mockMvc.perform(get("/api/gst/returns/history")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("returnPeriodId", periodId.toString()))
+                .andExpect(status().isOk());
     }
 }

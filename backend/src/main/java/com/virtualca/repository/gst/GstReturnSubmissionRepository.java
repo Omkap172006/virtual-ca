@@ -22,4 +22,6 @@ public interface GstReturnSubmissionRepository extends JpaRepository<GstReturnSu
 
     boolean existsByOrganizationIdAndReturnPeriodIdAndStatusIn(
             UUID organizationId, UUID returnPeriodId, List<GstReturnSubmissionStatus> statuses);
+
+    List<GstReturnSubmission> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
 }
