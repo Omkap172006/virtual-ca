@@ -2,7 +2,7 @@
 
 CREATE TABLE gst_settings (
     id UUID PRIMARY KEY,
-    organization_id UUID NOT NULL UNIQUE REFERENCES organizations(id),
+    organization_id UUID NOT NULL UNIQUE REFERENCES organization(id),
     gstin VARCHAR(15) NOT NULL,
     legal_name VARCHAR(255) NOT NULL,
     trade_name VARCHAR(255),
@@ -29,7 +29,7 @@ CREATE INDEX idx_gst_settings_org_gstin ON gst_settings(organization_id, gstin);
 
 CREATE TABLE gst_tax_rates (
     id UUID PRIMARY KEY,
-    organization_id UUID NOT NULL REFERENCES organizations(id),
+    organization_id UUID NOT NULL REFERENCES organization(id),
     name VARCHAR(100) NOT NULL,
     description VARCHAR(500),
     rate_percent NUMERIC(7, 4) NOT NULL,
@@ -51,7 +51,7 @@ CREATE INDEX idx_gst_tax_rates_org_name_dates ON gst_tax_rates(organization_id, 
 
 CREATE TABLE gst_hsn_sac_codes (
     id UUID PRIMARY KEY,
-    organization_id UUID NOT NULL REFERENCES organizations(id),
+    organization_id UUID NOT NULL REFERENCES organization(id),
     code VARCHAR(16) NOT NULL,
     code_type VARCHAR(10) NOT NULL,
     description VARCHAR(500) NOT NULL,
