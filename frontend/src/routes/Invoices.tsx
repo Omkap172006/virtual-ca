@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
@@ -13,6 +13,7 @@ import {
   GstSettings,
   GstTaxRate,
   PaginatedGstDocuments,
+  PaginatedGstOriginalDocuments,
 } from '../types/gst';
 import { GstDocumentForm } from './gst/GstDocumentForm';
 import { GstDocumentDetailModal } from './gst/GstDocumentDetailModal';
@@ -79,6 +80,7 @@ export const Invoices: React.FC = () => {
       if (statusFilter) params.set('status', statusFilter);
       if (startDate) params.set('startDate', startDate);
       if (endDate) params.set('endDate', endDate);
+      if (search.trim()) params.set('search', search.trim());
 
       const res: PaginatedGstDocuments = await request('GET', `/api/gst/documents?${params.toString()}`);
       setDocuments(Array.isArray(res?.content) ? res.content : []);
@@ -89,7 +91,7 @@ export const Invoices: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeOrgId, page, typeFilter, statusFilter, startDate, endDate, request]);
+  }, [activeOrgId, page, typeFilter, statusFilter, startDate, endDate, search, request]);
 
   const fetchSupportingMasters = useCallback(async () => {
     if (!activeOrgId) return;
@@ -121,19 +123,32 @@ export const Invoices: React.FC = () => {
     fetchSupportingMasters();
   }, [fetchSupportingMasters]);
 
-  const filteredDocuments = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter(
-      (d) =>
-        d.documentNumber.toLowerCase().includes(q) ||
-        d.partyName.toLowerCase().includes(q)
-    );
-  }, [documents, search]);
+  const fetchEligibleOriginals = useCallback(
+    async (opts: {
+      documentType: GstDocumentType;
+      partyId?: string;
+      search?: string;
+      page?: number;
+      size?: number;
+    }): Promise<PaginatedGstOriginalDocuments> => {
+      const params = new URLSearchParams({
+        organizationId: activeOrgId || '',
+        documentType: opts.documentType,
+        page: String(opts.page ?? 0),
+        size: String(opts.size ?? 20),
+      });
+      if (opts.partyId) params.set('partyId', opts.partyId);
+      if (opts.search?.trim()) params.set('search', opts.search.trim());
+      return request('GET', `/api/gst/documents/eligible-originals?${params.toString()}`);
+    },
+    [activeOrgId, request]
+  );
 
-  const postedDocuments = useMemo(
-    () => documents.filter((d) => d.status === 'POSTED'),
-    [documents]
+  const fetchDocumentById = useCallback(
+    async (id: string): Promise<GstDocumentResponse> => {
+      return request('GET', `/api/gst/documents/${id}?organizationId=${activeOrgId}`);
+    },
+    [activeOrgId, request]
   );
 
   const handleCalculatePreview = async (payload: GstDocumentRequest): Promise<GstCalculationResponse> => {
@@ -304,7 +319,8 @@ export const Invoices: React.FC = () => {
           accounts={accounts}
           taxRates={taxRates}
           hsnCodes={hsnCodes}
-          postedDocuments={postedDocuments}
+          onFetchEligibleOriginals={fetchEligibleOriginals}
+          onFetchDocumentById={fetchDocumentById}
           orgStateCode={gstSettings?.stateCode || ''}
           onCalculatePreview={handleCalculatePreview}
           onSaveDraft={handleSaveDraft}
@@ -340,7 +356,10 @@ export const Invoices: React.FC = () => {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
               placeholder={t('gstDocs.searchPlaceholder', 'Search document # or party name...')}
               aria-label={t('gstDocs.searchPlaceholder', 'Search document # or party name...')}
             />
@@ -388,7 +407,7 @@ export const Invoices: React.FC = () => {
 
         {loading ? (
           <p>{t('gstDocs.loading', 'Loading GST documents...')}</p>
-        ) : filteredDocuments.length === 0 ? (
+        ) : documents.length === 0 ? (
           <p className="empty-state">{t('gstDocs.empty', 'No GST documents found.')}</p>
         ) : (
           <>
@@ -408,7 +427,7 @@ export const Invoices: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredDocuments.map((doc) => {
+                  {documents.map((doc) => {
                     const gstTotal =
                       Number(doc.cgstTotal || 0) +
                       Number(doc.sgstTotal || 0) +

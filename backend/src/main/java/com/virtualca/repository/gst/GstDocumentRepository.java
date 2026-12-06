@@ -1,5 +1,6 @@
 package com.virtualca.repository.gst;
 
+import com.virtualca.dto.gst.GstOriginalDocumentOption;
 import com.virtualca.model.gst.GstDocument;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
@@ -49,6 +50,8 @@ public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> 
               AND (:partyId IS NULL OR d.partyId = :partyId)
               AND (:startDate IS NULL OR d.documentDate >= :startDate)
               AND (:endDate IS NULL OR d.documentDate <= :endDate)
+              AND (:search = '' OR LOWER(d.documentNumber) LIKE CONCAT('%', :search, '%')
+                   OR LOWER(d.partyName) LIKE CONCAT('%', :search, '%'))
             ORDER BY d.documentDate DESC, d.createdAt DESC
             """)
     Page<GstDocument> findFiltered(
@@ -58,5 +61,28 @@ public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> 
             @Param("partyId") UUID partyId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
+            @Param("search") String search,
+            Pageable pageable);
+
+    @Query("""
+            SELECT new com.virtualca.dto.gst.GstOriginalDocumentOption(
+                d.id, d.documentNumber, d.documentType, d.partyId, d.partyName, d.documentDate, d.grandTotal
+            )
+            FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.documentType = :origType
+              AND d.status = com.virtualca.model.gst.GstDocumentStatus.POSTED
+              AND d.reversalOfDocumentId IS NULL
+              AND d.reversedByDocumentId IS NULL
+              AND (:partyId IS NULL OR d.partyId = :partyId)
+              AND (:search = '' OR LOWER(d.documentNumber) LIKE CONCAT('%', :search, '%')
+                   OR LOWER(d.partyName) LIKE CONCAT('%', :search, '%'))
+            ORDER BY d.documentDate DESC, d.createdAt DESC
+            """)
+    Page<GstOriginalDocumentOption> findEligibleOriginalDocuments(
+            @Param("orgId") UUID orgId,
+            @Param("origType") GstDocumentType origType,
+            @Param("partyId") UUID partyId,
+            @Param("search") String search,
             Pageable pageable);
 }

@@ -227,3 +227,22 @@ export interface PaginatedGstDocuments {
   totalPages: number;
   last: boolean;
 }
+
+export interface GstOriginalDocumentOption {
+  id: string;
+  documentNumber: string;
+  documentType: GstDocumentType;
+  partyId: string;
+  partyName: string;
+  documentDate: string;
+  grandTotal: number;
+}
+
+export interface PaginatedGstOriginalDocuments {
+  content: GstOriginalDocumentOption[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}

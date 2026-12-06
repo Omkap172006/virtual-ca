@@ -4,6 +4,7 @@ import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.gst.GstCalculationResponse;
 import com.virtualca.dto.gst.GstDocumentRequest;
 import com.virtualca.dto.gst.GstDocumentResponse;
+import com.virtualca.dto.gst.GstOriginalDocumentOption;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
 import com.virtualca.security.UserPrincipal;
@@ -49,9 +50,23 @@ public class GstDocumentController {
             @RequestParam(value = "partyId", required = false) UUID partyId,
             @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(value = "search", required = false) String search,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "25") int size) {
-        return ResponseEntity.ok(documentService.getDocuments(orgId, type, status, partyId, startDate, endDate, page, size));
+        return ResponseEntity.ok(documentService.getDocuments(orgId, type, status, partyId, startDate, endDate, search, page, size));
+    }
+
+    @GetMapping("/eligible-originals")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<GstOriginalDocumentOption>> getEligibleOriginalDocuments(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam("documentType") GstDocumentType documentType,
+            @RequestParam(value = "partyId", required = false) UUID partyId,
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(documentService.getEligibleOriginalDocuments(orgId, documentType, partyId, search, page, size));
     }
 
     @GetMapping("/{id}")

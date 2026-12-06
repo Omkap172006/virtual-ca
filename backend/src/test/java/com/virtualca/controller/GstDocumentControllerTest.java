@@ -2,9 +2,11 @@ package com.virtualca.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.virtualca.config.SecurityConfig;
+import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
 import com.virtualca.dto.gst.GstDocumentRequest;
 import com.virtualca.dto.gst.GstDocumentResponse;
+import com.virtualca.dto.gst.GstOriginalDocumentOption;
 import com.virtualca.exception.GlobalExceptionHandler;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
@@ -102,5 +104,59 @@ class GstDocumentControllerTest {
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.documentNumber").value("INV-2026-0001"));
+    }
+
+    @Test
+    void getDocuments_withSearchAndFilters_forwardsSearchParam() throws Exception {
+        when(orgSecurity.hasAccess(any(), eq(orgId), eq(orgId))).thenReturn(true);
+        GstDocumentResponse item = new GstDocumentResponse();
+        item.setId(UUID.randomUUID());
+        item.setDocumentNumber("INV-2026-0042");
+        item.setPartyName("Sahyadri Traders");
+
+        when(documentService.getDocuments(
+                eq(orgId), eq(GstDocumentType.SALES_INVOICE), eq(GstDocumentStatus.POSTED),
+                eq(null), eq(null), eq(null), eq("Sahyadri"), eq(1), eq(20)))
+                .thenReturn(new PaginatedResponse<>(List.of(item), 1, 20, 25L, 2, true));
+
+        mockMvc.perform(get("/api/gst/documents")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("type", "SALES_INVOICE")
+                        .param("status", "POSTED")
+                        .param("search", "Sahyadri")
+                        .param("page", "1")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(25))
+                .andExpect(jsonPath("$.content[0].documentNumber").value("INV-2026-0042"));
+    }
+
+    @Test
+    void getEligibleOriginalDocuments_enforcesTenantAccessAndReturnsOptions() throws Exception {
+        when(orgSecurity.hasAccess(any(), eq(orgId), any())).thenReturn(false);
+        mockMvc.perform(get("/api/gst/documents/eligible-originals")
+                        .header("Authorization", "Bearer " + validToken)
+                        .param("organizationId", orgId.toString())
+                        .param("documentType", "SALES_CREDIT_NOTE"))
+                .andExpect(status().isForbidden());
+
+        when(orgSecurity.hasAccess(any(), eq(orgId), eq(orgId))).thenReturn(true);
+        GstOriginalDocumentOption opt = new GstOriginalDocumentOption(
+                UUID.randomUUID(), "INV-2026-0010", GstDocumentType.SALES_INVOICE,
+                UUID.randomUUID(), "Acme Corp", LocalDate.of(2026, 4, 5), new BigDecimal("1180.00"));
+        when(documentService.getEligibleOriginalDocuments(eq(orgId), eq(GstDocumentType.SALES_CREDIT_NOTE), eq(null), eq("INV"), eq(0), eq(20)))
+                .thenReturn(new PaginatedResponse<>(List.of(opt), 0, 20, 1L, 1, true));
+
+        mockMvc.perform(get("/api/gst/documents/eligible-originals")
+                        .header("Authorization", "Bearer " + validToken)
+                        .header("X-Org-Id", orgId.toString())
+                        .param("organizationId", orgId.toString())
+                        .param("documentType", "SALES_CREDIT_NOTE")
+                        .param("search", "INV"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].documentNumber").value("INV-2026-0010"))
+                .andExpect(jsonPath("$.content[0].partyName").value("Acme Corp"));
     }
 }

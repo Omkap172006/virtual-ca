@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../../context/AuthContext';
 import Invoices from '../Invoices';
@@ -210,8 +210,17 @@ describe('Invoices GST Documents UI', () => {
         if (init?.method === 'POST') {
           return new Response(JSON.stringify({ ...baseDocs[0], id: 'doc-3', documentNumber: 'INV-2026-0002' }), { status: 201 });
         }
+        const parsed = new URL(url, 'http://localhost');
+        const q = (parsed.searchParams.get('search') || '').trim().toLowerCase();
+        const filtered = q
+          ? baseDocs.filter(
+              (d) =>
+                d.documentNumber.toLowerCase().includes(q) ||
+                d.partyName.toLowerCase().includes(q)
+            )
+          : baseDocs;
         return new Response(
-          JSON.stringify({ content: baseDocs, page: 0, size: 20, totalElements: 2, totalPages: 1, last: true }),
+          JSON.stringify({ content: filtered, page: 0, size: 20, totalElements: filtered.length, totalPages: 1, last: true }),
           { status: 200 }
         );
       }
@@ -242,7 +251,9 @@ describe('Invoices GST Documents UI', () => {
     fireEvent.change(screen.getByPlaceholderText(/Search document # or party name/i), {
       target: { value: 'BILL' },
     });
-    expect(screen.queryByText('INV-2026-0001')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('INV-2026-0001')).not.toBeInTheDocument();
+    });
     expect(screen.getByText('BILL-2026-0001')).toBeInTheDocument();
   });
 
@@ -331,5 +342,158 @@ describe('Invoices GST Documents UI', () => {
       </MemoryRouter>
     );
     expect(await screen.findByText('GST Invoices & Documents')).toBeInTheDocument();
+  });
+
+  it('sends server-side search parameter, resets page to 0, and displays results beyond page 1', async () => {
+    const page2Doc = {
+      ...baseDocs[0],
+      id: 'doc-25',
+      documentNumber: 'INV-2026-0025',
+      partyName: 'Kolhapur Agro Mills',
+    };
+
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents?')) {
+        const u = new URL(url, 'http://localhost');
+        const search = u.searchParams.get('search') || '';
+        const page = Number(u.searchParams.get('page') || '0');
+        if (search === 'Kolhapur') {
+          return new Response(
+            JSON.stringify({ content: [page2Doc], page: 0, size: 20, totalElements: 1, totalPages: 1, last: true }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            content: page === 0 ? baseDocs : [page2Doc],
+            page,
+            size: 20,
+            totalElements: 25,
+            totalPages: 2,
+            last: page >= 1,
+          }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    expect(await screen.findByText('INV-2026-0001')).toBeInTheDocument();
+    expect(screen.getByText('25 total')).toBeInTheDocument();
+
+    // Advance to page 2 first
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    expect(await screen.findByText('INV-2026-0025')).toBeInTheDocument();
+
+    // Search resets page to 0 and queries backend with search=Kolhapur
+    const searchInput = screen.getByPlaceholderText(/Search document # or party name/i);
+    fireEvent.change(searchInput, { target: { value: 'Kolhapur' } });
+
+    expect(await screen.findByText('Kolhapur Agro Mills')).toBeInTheDocument();
+    expect(screen.getByText('1 total')).toBeInTheDocument();
+
+    const searchCall = fetchMock.mock.calls.find(
+      ([u]) => typeof u === 'string' && u.includes('/api/gst/documents?') && u.includes('search=Kolhapur')
+    );
+    expect(searchCall).toBeDefined();
+    expect(String(searchCall![0])).toContain('page=0');
+  });
+
+  it('loads paginated eligible original documents with search, empty/error states, and preserves draft selection', async () => {
+    const draftCreditNote = {
+      ...baseDocs[0],
+      id: 'cn-draft-1',
+      documentType: 'SALES_CREDIT_NOTE',
+      documentNumber: 'SCN-2026-0001',
+      status: 'DRAFT',
+      originalDocumentId: 'orig-old-99',
+    };
+
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents/eligible-originals?')) {
+        const u = new URL(url, 'http://localhost');
+        const q = u.searchParams.get('search') || '';
+        if (q === 'NONE') {
+          return new Response(
+            JSON.stringify({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true }),
+            { status: 200 }
+          );
+        }
+        if (q === 'ERR') {
+          return new Response(JSON.stringify({ message: 'Lookup failed' }), { status: 500 });
+        }
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'orig-1',
+                documentNumber: 'INV-2026-0010',
+                documentType: 'SALES_INVOICE',
+                partyId: 'cust-1',
+                partyName: 'Acme Retail Pvt Ltd',
+                documentDate: '2026-04-05',
+                grandTotal: 1180,
+              },
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/orig-old-99?')) {
+        return new Response(
+          JSON.stringify({
+            ...baseDocs[0],
+            id: 'orig-old-99',
+            documentNumber: 'INV-2025-0099',
+            status: 'POSTED',
+            grandTotal: 5900,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents?')) {
+        return new Response(
+          JSON.stringify({ content: [draftCreditNote], page: 0, size: 20, totalElements: 1, totalPages: 1, last: true }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    expect(await screen.findByText('SCN-2026-0001')).toBeInTheDocument();
+
+    // Edit draft credit note -> should preserve orig-old-99 even though it isn't on page 0 of eligible-originals
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
+    const origSelect = (await screen.findByLabelText(/Original Document \(Optional\)/i)) as HTMLSelectElement;
+    expect(await screen.findByText(/INV-2025-0099/)).toBeInTheDocument();
+    expect(origSelect.value).toBe('orig-old-99');
+
+    // Clear selection and search eligible originals -> empty state
+    fireEvent.change(origSelect, { target: { value: '' } });
+    const origSearch = screen.getByPlaceholderText(/Search original document/i);
+    fireEvent.change(origSearch, { target: { value: 'NONE' } });
+    expect(await screen.findByText(/No eligible posted documents found/i)).toBeInTheDocument();
+
+    // Error state
+    fireEvent.change(origSearch, { target: { value: 'ERR' } });
+    expect(await screen.findByText(/Lookup failed/i)).toBeInTheDocument();
+
+    // Verify Hindi & Marathi translations for new original search placeholder
+    await i18n.changeLanguage('hi');
+    expect(await screen.findByPlaceholderText('मूल दस्तावेज़ नंबर या पार्टी खोजें...')).toBeInTheDocument();
+    await i18n.changeLanguage('mr');
+    expect(await screen.findByPlaceholderText('मूळ दस्तऐवज क्रमांक किंवा पक्ष शोधा...')).toBeInTheDocument();
+
+    const lookupCall = fetchMock.mock.calls.find(
+      ([u]) => typeof u === 'string' && u.includes('/api/gst/documents/eligible-originals?')
+    );
+    expect(lookupCall).toBeDefined();
   });
 });

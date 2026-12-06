@@ -1,11 +1,13 @@
 package com.virtualca.service.gst;
 
+import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.accounting.JournalEntryLineRequest;
 import com.virtualca.dto.accounting.JournalEntryRequest;
 import com.virtualca.dto.accounting.JournalEntryResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
 import com.virtualca.dto.gst.GstDocumentRequest;
 import com.virtualca.dto.gst.GstDocumentResponse;
+import com.virtualca.dto.gst.GstOriginalDocumentOption;
 import com.virtualca.model.accounting.AccountType;
 import com.virtualca.model.accounting.ChartOfAccount;
 import com.virtualca.model.accounting.Customer;
@@ -25,6 +27,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -593,6 +597,63 @@ class GstDocumentServiceTest {
         req.setOriginalDocumentId(originalDocId);
         req.setLines(List.of(line));
         return req;
+    }
+
+    @Test
+    void getDocuments_forwardsNormalizedSearchAndPreservesFiltersAndPagination() {
+        GstDocument doc = new GstDocument();
+        doc.setId(UUID.randomUUID());
+        doc.setOrganizationId(orgId);
+        doc.setDocumentType(GstDocumentType.SALES_INVOICE);
+        doc.setDocumentNumber("INV-2026-0025");
+        doc.setPartyName("Kolhapur Agro");
+        doc.setStatus(GstDocumentStatus.POSTED);
+
+        when(documentRepository.findFiltered(
+                eq(orgId), eq(GstDocumentType.SALES_INVOICE), eq(GstDocumentStatus.POSTED),
+                isNull(), isNull(), isNull(), eq("kolhapur"), eq(PageRequest.of(1, 20))))
+                .thenReturn(new PageImpl<>(List.of(doc), PageRequest.of(1, 20), 21L));
+
+        PaginatedResponse<GstDocumentResponse> res = service.getDocuments(
+                orgId, GstDocumentType.SALES_INVOICE, GstDocumentStatus.POSTED,
+                null, null, null, "  KoLhApUr  ", 1, 20);
+
+        assertEquals(21L, res.getTotalElements());
+        assertEquals(1, res.getPage());
+        assertEquals(1, res.getContent().size());
+        assertEquals("INV-2026-0025", res.getContent().get(0).getDocumentNumber());
+
+        // Null/blank search backward compatibility
+        when(documentRepository.findFiltered(
+                eq(orgId), isNull(), isNull(), isNull(), isNull(), isNull(), eq(""), eq(PageRequest.of(0, 25))))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0L));
+        PaginatedResponse<GstDocumentResponse> emptySearchRes = service.getDocuments(orgId, null, null, null, null, null, 0, 25);
+        assertEquals(0L, emptySearchRes.getTotalElements());
+    }
+
+    @Test
+    void getEligibleOriginalDocuments_mapsNoteTypeAndRejectsNonNoteTypes() {
+        GstOriginalDocumentOption salesOpt = new GstOriginalDocumentOption(
+                UUID.randomUUID(), "INV-2026-0001", GstDocumentType.SALES_INVOICE,
+                UUID.randomUUID(), "Acme", LocalDate.of(2026, 4, 1), new BigDecimal("1180.00"));
+        when(documentRepository.findEligibleOriginalDocuments(
+                eq(orgId), eq(GstDocumentType.SALES_INVOICE), isNull(), eq("acme"), eq(PageRequest.of(0, 20))))
+                .thenReturn(new PageImpl<>(List.of(salesOpt), PageRequest.of(0, 20), 1L));
+
+        PaginatedResponse<GstOriginalDocumentOption> salesRes = service.getEligibleOriginalDocuments(
+                orgId, GstDocumentType.SALES_CREDIT_NOTE, null, "  ACME ", 0, 20);
+        assertEquals(1, salesRes.getContent().size());
+        assertEquals("INV-2026-0001", salesRes.getContent().get(0).documentNumber());
+
+        when(documentRepository.findEligibleOriginalDocuments(
+                eq(orgId), eq(GstDocumentType.PURCHASE_BILL), isNull(), eq(""), eq(PageRequest.of(0, 20))))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0L));
+        PaginatedResponse<GstOriginalDocumentOption> purchaseRes = service.getEligibleOriginalDocuments(
+                orgId, GstDocumentType.PURCHASE_DEBIT_NOTE, null, null, 0, 20);
+        assertEquals(0, purchaseRes.getContent().size());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.getEligibleOriginalDocuments(orgId, GstDocumentType.SALES_INVOICE, null, null, 0, 20));
     }
 
     private GstDocumentRequest buildInvoiceReqWithHsn(UUID custId, UUID revAccId, String hsn) {

@@ -1,6 +1,7 @@
 package com.virtualca.model.gst;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -129,6 +130,7 @@ public class GstDocument {
 
     @OneToMany(mappedBy = "document", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("lineNumber ASC")
+    @BatchSize(size = 25)
     private List<GstDocumentLine> lines = new ArrayList<>();
 
     public GstDocument() {}

@@ -98,13 +98,54 @@ public class GstDocumentService {
                                                                LocalDate endDate,
                                                                int page,
                                                                int size) {
+        return getDocuments(organizationId, documentType, status, partyId, startDate, endDate, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PaginatedResponse<GstDocumentResponse> getDocuments(UUID organizationId,
+                                                               GstDocumentType documentType,
+                                                               GstDocumentStatus status,
+                                                               UUID partyId,
+                                                               LocalDate startDate,
+                                                               LocalDate endDate,
+                                                               String search,
+                                                               int page,
+                                                               int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 100);
+        String normalizedSearch = (search == null || search.isBlank()) ? "" : search.trim().toLowerCase(Locale.ROOT);
         Page<GstDocument> result = documentRepository.findFiltered(
-                organizationId, documentType, status, partyId, startDate, endDate, PageRequest.of(safePage, safeSize));
+                organizationId, documentType, status, partyId, startDate, endDate, normalizedSearch, PageRequest.of(safePage, safeSize));
         List<GstDocumentResponse> items = result.getContent().stream().map(this::toResponse).toList();
         return new PaginatedResponse<>(
                 items,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                result.isLast()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PaginatedResponse<GstOriginalDocumentOption> getEligibleOriginalDocuments(UUID organizationId,
+                                                                                      GstDocumentType noteDocumentType,
+                                                                                      UUID partyId,
+                                                                                      String search,
+                                                                                      int page,
+                                                                                      int size) {
+        GstDocumentType targetOrigType = switch (noteDocumentType) {
+            case SALES_CREDIT_NOTE, SALES_DEBIT_NOTE -> GstDocumentType.SALES_INVOICE;
+            case PURCHASE_CREDIT_NOTE, PURCHASE_DEBIT_NOTE -> GstDocumentType.PURCHASE_BILL;
+            default -> throw new IllegalArgumentException("Only credit and debit notes can reference an original document");
+        };
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        String normalizedSearch = (search == null || search.isBlank()) ? "" : search.trim().toLowerCase(Locale.ROOT);
+        Page<GstOriginalDocumentOption> result = documentRepository.findEligibleOriginalDocuments(
+                organizationId, targetOrigType, partyId, normalizedSearch, PageRequest.of(safePage, safeSize));
+        return new PaginatedResponse<>(
+                result.getContent(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),

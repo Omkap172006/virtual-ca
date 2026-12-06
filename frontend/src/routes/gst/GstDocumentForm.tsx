@@ -8,7 +8,9 @@ import {
   GstDocumentResponse,
   GstDocumentType,
   GstHsnSacCode,
+  GstOriginalDocumentOption,
   GstTaxRate,
+  PaginatedGstOriginalDocuments,
 } from '../../types/gst';
 
 interface GstDocumentFormProps {
@@ -19,7 +21,14 @@ interface GstDocumentFormProps {
   accounts: ChartOfAccount[];
   taxRates: GstTaxRate[];
   hsnCodes: GstHsnSacCode[];
-  postedDocuments: GstDocumentResponse[];
+  onFetchEligibleOriginals: (params: {
+    documentType: GstDocumentType;
+    partyId?: string;
+    search?: string;
+    page?: number;
+    size?: number;
+  }) => Promise<PaginatedGstOriginalDocuments>;
+  onFetchDocumentById?: (id: string) => Promise<GstDocumentResponse>;
   orgStateCode?: string;
   onCalculatePreview: (payload: GstDocumentRequest) => Promise<GstCalculationResponse>;
   onSaveDraft: (payload: GstDocumentRequest) => Promise<void>;
@@ -64,7 +73,8 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   accounts,
   taxRates,
   hsnCodes,
-  postedDocuments,
+  onFetchEligibleOriginals,
+  onFetchDocumentById,
   orgStateCode = '',
   onCalculatePreview,
   onSaveDraft,
@@ -113,6 +123,14 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [origSearch, setOrigSearch] = useState('');
+  const [origPage, setOrigPage] = useState(0);
+  const [origTotalPages, setOrigTotalPages] = useState(0);
+  const [origOptions, setOrigOptions] = useState<GstOriginalDocumentOption[]>([]);
+  const [origLoading, setOrigLoading] = useState(false);
+  const [origError, setOrigError] = useState<string | null>(null);
+  const [preservedOrigOption, setPreservedOrigOption] = useState<GstOriginalDocumentOption | null>(null);
+
   useEffect(() => {
     setPreview(null);
   }, [documentType, documentDate, partyId, supplierStateCode, placeOfSupplyStateCode, lines]);
@@ -128,13 +146,84 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   const activeHsnCodes = useMemo(() => hsnCodes.filter((h) => h.active), [hsnCodes]);
   const activeAccounts = useMemo(() => accounts.filter((a) => a.isActive !== false), [accounts]);
 
-  const eligibleOriginalDocs = useMemo(
-    () => postedDocuments.filter((d) => !partyId || d.partyId === partyId),
-    [postedDocuments, partyId]
-  );
+  const isNoteType = isCreditOrDebitNote(documentType);
+
+  useEffect(() => {
+    if (!isNoteType) {
+      setOrigOptions([]);
+      setOrigTotalPages(0);
+      setOrigError(null);
+      return;
+    }
+    let cancelled = false;
+    setOrigLoading(true);
+    setOrigError(null);
+    onFetchEligibleOriginals({
+      documentType,
+      partyId: partyId || undefined,
+      search: origSearch.trim() || undefined,
+      page: origPage,
+      size: 20,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setOrigOptions(Array.isArray(res?.content) ? res.content : []);
+        setOrigTotalPages(res?.totalPages ?? 0);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setOrigOptions([]);
+        setOrigError(err instanceof Error ? err.message : 'Failed to load eligible original documents');
+      })
+      .finally(() => {
+        if (!cancelled) setOrigLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNoteType, documentType, partyId, origSearch, origPage, onFetchEligibleOriginals]);
+
+  useEffect(() => {
+    if (!isNoteType || !originalDocumentId || !onFetchDocumentById) return;
+    if (origOptions.some((o) => o.id === originalDocumentId)) return;
+    if (preservedOrigOption?.id === originalDocumentId) return;
+    let cancelled = false;
+    onFetchDocumentById(originalDocumentId)
+      .then((doc) => {
+        if (cancelled || !doc) return;
+        setPreservedOrigOption({
+          id: doc.id,
+          documentNumber: doc.documentNumber,
+          documentType: doc.documentType,
+          partyId: doc.partyId,
+          partyName: doc.partyName,
+          documentDate: doc.documentDate,
+          grandTotal: doc.grandTotal,
+        });
+      })
+      .catch(() => {
+        // Ignore if original doc cannot be fetched separately
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNoteType, originalDocumentId, origOptions, preservedOrigOption, onFetchDocumentById]);
+
+  const eligibleOriginalDocs = useMemo(() => {
+    if (
+      originalDocumentId &&
+      preservedOrigOption &&
+      preservedOrigOption.id === originalDocumentId &&
+      !origOptions.some((o) => o.id === originalDocumentId)
+    ) {
+      return [preservedOrigOption, ...origOptions];
+    }
+    return origOptions;
+  }, [origOptions, originalDocumentId, preservedOrigOption]);
 
   const handlePartyChange = (selectedId: string) => {
     setPartyId(selectedId);
+    setOrigPage(0);
     const party = partyOptions.find((p) => p.id === selectedId);
     if (party?.gstin && party.gstin.length >= 2) {
       const partyState = party.gstin.substring(0, 2);
@@ -150,6 +239,9 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     setDocumentType(nextType);
     setPartyId('');
     setOriginalDocumentId('');
+    setOrigSearch('');
+    setOrigPage(0);
+    setPreservedOrigOption(null);
     if (isSalesType(nextType)) {
       setReverseCharge(false);
       if (orgStateCode) setSupplierStateCode(orgStateCode);
@@ -332,8 +424,20 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           </div>
 
           {isCreditOrDebitNote(documentType) && (
-            <div className="form-group">
+            <div className="form-group" style={{ gridColumn: 'span 2' }}>
               <label htmlFor="doc-orig">{t('gstDocs.originalDoc', 'Original Document (Optional)')}</label>
+              <input
+                id="doc-orig-search"
+                type="search"
+                value={origSearch}
+                onChange={(e) => {
+                  setOrigSearch(e.target.value);
+                  setOrigPage(0);
+                }}
+                placeholder={t('gstDocs.searchOriginalPlaceholder', 'Search original document # or party...')}
+                aria-label={t('gstDocs.searchOriginalPlaceholder', 'Search original document # or party...')}
+                style={{ marginBottom: '6px' }}
+              />
               <select id="doc-orig" value={originalDocumentId} onChange={(e) => setOriginalDocumentId(e.target.value)}>
                 <option value="">{t('none', 'None')}</option>
                 {eligibleOriginalDocs.map((d) => (
@@ -342,6 +446,35 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                   </option>
                 ))}
               </select>
+              {origLoading && (
+                <small style={{ color: '#666' }}>{t('gstDocs.loadingOriginals', 'Loading eligible documents...')}</small>
+              )}
+              {origError && (
+                <small style={{ color: '#b91c1c' }} role="alert">{origError}</small>
+              )}
+              {!origLoading && !origError && eligibleOriginalDocs.length === 0 && (
+                <small style={{ color: '#666' }}>{t('gstDocs.noEligibleOriginals', 'No eligible posted documents found.')}</small>
+              )}
+              {origTotalPages > 1 && (
+                <div style={{ display: 'flex', gap: '8px', marginTop: '4px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={origPage <= 0 || origLoading}
+                    onClick={() => setOrigPage((p) => Math.max(0, p - 1))}
+                  >
+                    {t('gstDocs.prevPage', 'Previous')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={origPage + 1 >= origTotalPages || origLoading}
+                    onClick={() => setOrigPage((p) => p + 1)}
+                  >
+                    {t('gstDocs.nextPage', 'Next')}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
