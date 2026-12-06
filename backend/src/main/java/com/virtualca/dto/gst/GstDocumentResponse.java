@@ -1,0 +1,123 @@
+package com.virtualca.dto.gst;
+
+import com.virtualca.model.gst.GstDocumentStatus;
+import com.virtualca.model.gst.GstDocumentType;
+import com.virtualca.model.gst.GstPartyType;
+import com.virtualca.model.gst.GstSupplyType;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public class GstDocumentResponse {
+
+    private UUID id;
+    private UUID organizationId;
+    private GstDocumentType documentType;
+    private String documentNumber;
+    private LocalDate documentDate;
+    private LocalDate dueDate;
+    private GstPartyType partyType;
+    private UUID partyId;
+    private String partyName;
+    private String partyGstin;
+    private String supplierStateCode;
+    private String placeOfSupplyStateCode;
+    private GstSupplyType supplyType;
+    private boolean reverseCharge;
+    private GstDocumentStatus status;
+    private UUID originalDocumentId;
+    private UUID reversalOfDocumentId;
+    private UUID reversedByDocumentId;
+    private UUID financialYearId;
+    private UUID accountingPeriodId;
+    private UUID journalEntryId;
+    private BigDecimal subtotalAmount;
+    private BigDecimal discountTotal;
+    private BigDecimal taxableTotal;
+    private BigDecimal cgstTotal;
+    private BigDecimal sgstTotal;
+    private BigDecimal igstTotal;
+    private BigDecimal cessTotal;
+    private BigDecimal roundOffAmount;
+    private BigDecimal grandTotal;
+    private String notes;
+    private OffsetDateTime postedAt;
+    private OffsetDateTime createdAt;
+    private OffsetDateTime updatedAt;
+    private List<GstDocumentLineResponse> lines = new ArrayList<>();
+
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+    public GstDocumentType getDocumentType() { return documentType; }
+    public void setDocumentType(GstDocumentType documentType) { this.documentType = documentType; }
+    public String getDocumentNumber() { return documentNumber; }
+    public void setDocumentNumber(String documentNumber) { this.documentNumber = documentNumber; }
+    public LocalDate getDocumentDate() { return documentDate; }
+    public void setDocumentDate(LocalDate documentDate) { this.documentDate = documentDate; }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public GstPartyType getPartyType() { return partyType; }
+    public void setPartyType(GstPartyType partyType) { this.partyType = partyType; }
+    public UUID getPartyId() { return partyId; }
+    public void setPartyId(UUID partyId) { this.partyId = partyId; }
+    public String getPartyName() { return partyName; }
+    public void setPartyName(String partyName) { this.partyName = partyName; }
+    public String getPartyGstin() { return partyGstin; }
+    public void setPartyGstin(String partyGstin) { this.partyGstin = partyGstin; }
+    public String getSupplierStateCode() { return supplierStateCode; }
+    public void setSupplierStateCode(String supplierStateCode) { this.supplierStateCode = supplierStateCode; }
+    public String getPlaceOfSupplyStateCode() { return placeOfSupplyStateCode; }
+    public void setPlaceOfSupplyStateCode(String placeOfSupplyStateCode) { this.placeOfSupplyStateCode = placeOfSupplyStateCode; }
+    public GstSupplyType getSupplyType() { return supplyType; }
+    public void setSupplyType(GstSupplyType supplyType) { this.supplyType = supplyType; }
+    public boolean isReverseCharge() { return reverseCharge; }
+    public void setReverseCharge(boolean reverseCharge) { this.reverseCharge = reverseCharge; }
+    public GstDocumentStatus getStatus() { return status; }
+    public void setStatus(GstDocumentStatus status) { this.status = status; }
+    public UUID getOriginalDocumentId() { return originalDocumentId; }
+    public void setOriginalDocumentId(UUID originalDocumentId) { this.originalDocumentId = originalDocumentId; }
+    public UUID getReversalOfDocumentId() { return reversalOfDocumentId; }
+    public void setReversalOfDocumentId(UUID reversalOfDocumentId) { this.reversalOfDocumentId = reversalOfDocumentId; }
+    public UUID getReversedByDocumentId() { return reversedByDocumentId; }
+    public void setReversedByDocumentId(UUID reversedByDocumentId) { this.reversedByDocumentId = reversedByDocumentId; }
+    public UUID getFinancialYearId() { return financialYearId; }
+    public void setFinancialYearId(UUID financialYearId) { this.financialYearId = financialYearId; }
+    public UUID getAccountingPeriodId() { return accountingPeriodId; }
+    public void setAccountingPeriodId(UUID accountingPeriodId) { this.accountingPeriodId = accountingPeriodId; }
+    public UUID getJournalEntryId() { return journalEntryId; }
+    public void setJournalEntryId(UUID journalEntryId) { this.journalEntryId = journalEntryId; }
+    public BigDecimal getSubtotalAmount() { return subtotalAmount; }
+    public void setSubtotalAmount(BigDecimal subtotalAmount) { this.subtotalAmount = subtotalAmount; }
+    public BigDecimal getDiscountTotal() { return discountTotal; }
+    public void setDiscountTotal(BigDecimal discountTotal) { this.discountTotal = discountTotal; }
+    public BigDecimal getTaxableTotal() { return taxableTotal; }
+    public void setTaxableTotal(BigDecimal taxableTotal) { this.taxableTotal = taxableTotal; }
+    public BigDecimal getCgstTotal() { return cgstTotal; }
+    public void setCgstTotal(BigDecimal cgstTotal) { this.cgstTotal = cgstTotal; }
+    public BigDecimal getSgstTotal() { return sgstTotal; }
+    public void setSgstTotal(BigDecimal sgstTotal) { this.sgstTotal = sgstTotal; }
+    public BigDecimal getIgstTotal() { return igstTotal; }
+    public void setIgstTotal(BigDecimal igstTotal) { this.igstTotal = igstTotal; }
+    public BigDecimal getCessTotal() { return cessTotal; }
+    public void setCessTotal(BigDecimal cessTotal) { this.cessTotal = cessTotal; }
+    public BigDecimal getRoundOffAmount() { return roundOffAmount; }
+    public void setRoundOffAmount(BigDecimal roundOffAmount) { this.roundOffAmount = roundOffAmount; }
+    public BigDecimal getGrandTotal() { return grandTotal; }
+    public void setGrandTotal(BigDecimal grandTotal) { this.grandTotal = grandTotal; }
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+    public OffsetDateTime getPostedAt() { return postedAt; }
+    public void setPostedAt(OffsetDateTime postedAt) { this.postedAt = postedAt; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public List<GstDocumentLineResponse> getLines() { return lines; }
+    public void setLines(List<GstDocumentLineResponse> lines) { this.lines = lines; }
+}
