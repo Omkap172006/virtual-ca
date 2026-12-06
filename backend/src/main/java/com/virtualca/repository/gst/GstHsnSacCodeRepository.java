@@ -12,6 +12,8 @@ public interface GstHsnSacCodeRepository extends JpaRepository<GstHsnSacCode, UU
     List<GstHsnSacCode> findByOrganizationIdOrderByCodeAsc(UUID organizationId);
     List<GstHsnSacCode> findByOrganizationIdAndCodeTypeOrderByCodeAsc(UUID organizationId, GstCodeType codeType);
     Optional<GstHsnSacCode> findByIdAndOrganizationId(UUID id, UUID organizationId);
+    Optional<GstHsnSacCode> findByOrganizationIdAndCodeIgnoreCase(UUID organizationId, String code);
+    boolean existsByOrganizationId(UUID organizationId);
     boolean existsByOrganizationIdAndCodeIgnoreCase(UUID organizationId, String code);
     boolean existsByOrganizationIdAndCodeIgnoreCaseAndIdNot(UUID organizationId, String code, UUID id);
 }

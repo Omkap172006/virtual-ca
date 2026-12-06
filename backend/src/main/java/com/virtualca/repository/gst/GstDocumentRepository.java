@@ -3,19 +3,43 @@ package com.virtualca.repository.gst;
 import com.virtualca.model.gst.GstDocument;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> {
 
     Optional<GstDocument> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM GstDocument d WHERE d.id = :id AND d.organizationId = :orgId")
+    Optional<GstDocument> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("orgId") UUID orgId);
+
+    @Query("""
+            SELECT COALESCE(SUM(d.grandTotal), 0) FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.originalDocumentId = :originalDocId
+              AND d.documentType IN :creditNoteTypes
+              AND d.status NOT IN :excludedStatuses
+              AND d.reversalOfDocumentId IS NULL
+              AND (:excludeDocId IS NULL OR d.id <> :excludeDocId)
+            """)
+    BigDecimal sumActiveCreditNotesForOriginalDocument(
+            @Param("orgId") UUID orgId,
+            @Param("originalDocId") UUID originalDocId,
+            @Param("creditNoteTypes") Collection<GstDocumentType> creditNoteTypes,
+            @Param("excludedStatuses") Collection<GstDocumentStatus> excludedStatuses,
+            @Param("excludeDocId") UUID excludeDocId);
 
     @Query("""
             SELECT d FROM GstDocument d

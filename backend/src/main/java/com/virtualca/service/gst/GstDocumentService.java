@@ -17,6 +17,7 @@ import com.virtualca.repository.accounting.SupplierRepository;
 import com.virtualca.repository.gst.GstDocumentLineRepository;
 import com.virtualca.repository.gst.GstDocumentRepository;
 import com.virtualca.repository.gst.GstDocumentSequenceRepository;
+import com.virtualca.repository.gst.GstHsnSacCodeRepository;
 import com.virtualca.repository.gst.GstSettingsRepository;
 import com.virtualca.service.AuditLogService;
 import com.virtualca.service.accounting.AccountingPeriodService;
@@ -40,6 +41,7 @@ public class GstDocumentService {
     private final GstDocumentRepository documentRepository;
     private final GstDocumentLineRepository lineRepository;
     private final GstDocumentSequenceRepository sequenceRepository;
+    private final GstHsnSacCodeRepository hsnSacRepository;
     private final GstSettingsRepository settingsRepository;
     private final CustomerRepository customerRepository;
     private final SupplierRepository supplierRepository;
@@ -52,6 +54,7 @@ public class GstDocumentService {
     public GstDocumentService(GstDocumentRepository documentRepository,
                               GstDocumentLineRepository lineRepository,
                               GstDocumentSequenceRepository sequenceRepository,
+                              GstHsnSacCodeRepository hsnSacRepository,
                               GstSettingsRepository settingsRepository,
                               CustomerRepository customerRepository,
                               SupplierRepository supplierRepository,
@@ -63,6 +66,7 @@ public class GstDocumentService {
         this.documentRepository = documentRepository;
         this.lineRepository = lineRepository;
         this.sequenceRepository = sequenceRepository;
+        this.hsnSacRepository = hsnSacRepository;
         this.settingsRepository = settingsRepository;
         this.customerRepository = customerRepository;
         this.supplierRepository = supplierRepository;
@@ -128,7 +132,7 @@ public class GstDocumentService {
                 organizationId, request.getDocumentDate(),
                 states.supplierStateCode, states.placeOfSupplyStateCode, request.getLines());
         validateRegistrationRules(organizationId, request.getDocumentType(), calc);
-        validateOriginalDocument(organizationId, request.getDocumentType(), party.partyId, request.getOriginalDocumentId(), calc.getGrandTotal());
+        validateOriginalDocument(organizationId, request.getDocumentType(), party.partyId, request.getOriginalDocumentId(), calc.getGrandTotal(), null);
 
         String docNumber = generateNextNumber(organizationId, request.getDocumentType(), request.getDocumentDate());
         UUID fyId = periodService.findFinancialYearIdForDate(organizationId, request.getDocumentDate()).orElse(null);
@@ -182,7 +186,7 @@ public class GstDocumentService {
                 organizationId, request.getDocumentDate(),
                 states.supplierStateCode, states.placeOfSupplyStateCode, request.getLines());
         validateRegistrationRules(organizationId, request.getDocumentType(), calc);
-        validateOriginalDocument(organizationId, request.getDocumentType(), party.partyId, request.getOriginalDocumentId(), calc.getGrandTotal());
+        validateOriginalDocument(organizationId, request.getDocumentType(), party.partyId, request.getOriginalDocumentId(), calc.getGrandTotal(), doc.getId());
 
         doc.setDocumentType(request.getDocumentType());
         doc.setDocumentDate(request.getDocumentDate());
@@ -251,6 +255,10 @@ public class GstDocumentService {
         }
 
         periodService.validatePeriodIsOpenForDate(organizationId, doc.getDocumentDate());
+        validateRegistrationRules(organizationId, doc.getDocumentType(),
+                doc.getCgstTotal(), doc.getSgstTotal(), doc.getIgstTotal(), doc.getCessTotal());
+        validateOriginalDocument(organizationId, doc.getDocumentType(), doc.getPartyId(),
+                doc.getOriginalDocumentId(), doc.getGrandTotal(), doc.getId());
 
         List<GstDocumentLine> lines = doc.getLines();
         if (lines == null || lines.isEmpty()) {
@@ -331,6 +339,38 @@ public class GstDocumentService {
         reversal.setPostedBy(actorUserId);
         reversal.setPostedAt(OffsetDateTime.now());
 
+        // Clone line-level HSN/SAC and tax snapshots with negated monetary amounts;
+        // quantity/unitPrice/discountAmount stay non-negative to satisfy V10 check constraints.
+        // Phase 3 aggregation should filter (status = POSTED AND reversalOfDocumentId IS NULL).
+        List<GstDocumentLine> originalLines = original.getLines();
+        if (originalLines == null || originalLines.isEmpty()) {
+            originalLines = lineRepository.findByDocumentIdOrderByLineNumberAsc(original.getId());
+        }
+        if (originalLines != null) {
+            for (GstDocumentLine origLine : originalLines) {
+                GstDocumentLine revLine = new GstDocumentLine();
+                revLine.setLineNumber(origLine.getLineNumber());
+                revLine.setDescription(origLine.getDescription());
+                revLine.setHsnSacCode(origLine.getHsnSacCode());
+                revLine.setQuantity(origLine.getQuantity());
+                revLine.setUnitPrice(origLine.getUnitPrice());
+                revLine.setDiscountAmount(origLine.getDiscountAmount());
+                revLine.setTaxRateId(origLine.getTaxRateId());
+                revLine.setTaxRateName(origLine.getTaxRateName());
+                revLine.setTaxRatePercent(origLine.getTaxRatePercent());
+                revLine.setCessPercent(origLine.getCessPercent());
+                revLine.setTaxableValue(origLine.getTaxableValue().negate());
+                revLine.setCgstAmount(origLine.getCgstAmount().negate());
+                revLine.setSgstAmount(origLine.getSgstAmount().negate());
+                revLine.setIgstAmount(origLine.getIgstAmount().negate());
+                revLine.setCessAmount(origLine.getCessAmount().negate());
+                revLine.setLineTotal(origLine.getLineTotal().negate());
+                revLine.setAccountId(origLine.getAccountId());
+                revLine.setItcEligible(origLine.isItcEligible());
+                reversal.addLine(revLine);
+            }
+        }
+
         GstDocument savedReversal = documentRepository.save(reversal);
         original.setStatus(GstDocumentStatus.REVERSED);
         original.setReversedByDocumentId(savedReversal.getId());
@@ -354,6 +394,9 @@ public class GstDocumentService {
                 .orElseThrow(() -> new IllegalStateException("GST settings must be configured before posting GST documents"));
 
         UUID partyLedgerAccountId = resolvePartyControlAccount(organizationId, doc.getPartyType(), doc.getPartyId());
+        for (GstDocumentLine l : lines) {
+            validatePostingAccount(organizationId, l.getAccountId(), "Line item", null);
+        }
         List<JournalEntryLineRequest> jeLines = new ArrayList<>();
 
         boolean isSalesSide = doc.getDocumentType() == GstDocumentType.SALES_INVOICE
@@ -374,10 +417,10 @@ public class GstDocumentService {
                 addJeLine(jeLines, l.getAccountId(), !debitParty, l.getTaxableValue(), l.getDescription());
             }
             if (hasTax) {
-                addTaxLineIfPositive(jeLines, settings.getOutputCgstAccountId(), "Output CGST", !debitParty, doc.getCgstTotal(), doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getOutputSgstAccountId(), "Output SGST", !debitParty, doc.getSgstTotal(), doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getOutputIgstAccountId(), "Output IGST", !debitParty, doc.getIgstTotal(), doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getOutputCessAccountId(), "Output Cess", !debitParty, doc.getCessTotal(), doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getOutputCgstAccountId(), "Output CGST", !debitParty, doc.getCgstTotal(), doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getOutputSgstAccountId(), "Output SGST", !debitParty, doc.getSgstTotal(), doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getOutputIgstAccountId(), "Output IGST", !debitParty, doc.getIgstTotal(), doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getOutputCessAccountId(), "Output Cess", !debitParty, doc.getCessTotal(), doc.getDocumentNumber());
             }
         } else if (isPurchaseSide || isPurchaseReturn) {
             boolean creditParty = isPurchaseSide;
@@ -402,16 +445,16 @@ public class GstDocumentService {
                 BigDecimal eligibleIgst = sumEligible(lines, GstDocumentLine::getIgstAmount);
                 BigDecimal eligibleCess = sumEligible(lines, GstDocumentLine::getCessAmount);
 
-                addTaxLineIfPositive(jeLines, settings.getInputCgstAccountId(), "Input CGST", creditParty, eligibleCgst, doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getInputSgstAccountId(), "Input SGST", creditParty, eligibleSgst, doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getInputIgstAccountId(), "Input IGST", creditParty, eligibleIgst, doc.getDocumentNumber());
-                addTaxLineIfPositive(jeLines, settings.getInputCessAccountId(), "Input Cess", creditParty, eligibleCess, doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getInputCgstAccountId(), "Input CGST", creditParty, eligibleCgst, doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getInputSgstAccountId(), "Input SGST", creditParty, eligibleSgst, doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getInputIgstAccountId(), "Input IGST", creditParty, eligibleIgst, doc.getDocumentNumber());
+                addTaxLineIfPositive(jeLines, organizationId, settings.getInputCessAccountId(), "Input Cess", creditParty, eligibleCess, doc.getDocumentNumber());
 
                 if (doc.isReverseCharge()) {
-                    addTaxLineIfPositive(jeLines, settings.getOutputCgstAccountId(), "Output CGST (RCM)", !creditParty, doc.getCgstTotal(), doc.getDocumentNumber());
-                    addTaxLineIfPositive(jeLines, settings.getOutputSgstAccountId(), "Output SGST (RCM)", !creditParty, doc.getSgstTotal(), doc.getDocumentNumber());
-                    addTaxLineIfPositive(jeLines, settings.getOutputIgstAccountId(), "Output IGST (RCM)", !creditParty, doc.getIgstTotal(), doc.getDocumentNumber());
-                    addTaxLineIfPositive(jeLines, settings.getOutputCessAccountId(), "Output Cess (RCM)", !creditParty, doc.getCessTotal(), doc.getDocumentNumber());
+                    addTaxLineIfPositive(jeLines, organizationId, settings.getOutputCgstAccountId(), "Output CGST (RCM)", !creditParty, doc.getCgstTotal(), doc.getDocumentNumber());
+                    addTaxLineIfPositive(jeLines, organizationId, settings.getOutputSgstAccountId(), "Output SGST (RCM)", !creditParty, doc.getSgstTotal(), doc.getDocumentNumber());
+                    addTaxLineIfPositive(jeLines, organizationId, settings.getOutputIgstAccountId(), "Output IGST (RCM)", !creditParty, doc.getIgstTotal(), doc.getDocumentNumber());
+                    addTaxLineIfPositive(jeLines, organizationId, settings.getOutputCessAccountId(), "Output Cess (RCM)", !creditParty, doc.getCessTotal(), doc.getDocumentNumber());
                 }
             }
         }
@@ -432,12 +475,14 @@ public class GstDocumentService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private void addTaxLineIfPositive(List<JournalEntryLineRequest> jeLines, UUID accountId, String label,
+    private void addTaxLineIfPositive(List<JournalEntryLineRequest> jeLines, UUID organizationId,
+                                      UUID accountId, String label,
                                       boolean isDebit, BigDecimal amount, String docNum) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
         if (accountId == null) {
             throw new IllegalStateException(label + " ledger account must be mapped in GST Settings before posting");
         }
+        validatePostingAccount(organizationId, accountId, label, null);
         addJeLine(jeLines, accountId, isDebit, amount, docNum + " - " + label);
     }
 
@@ -492,26 +537,54 @@ public class GstDocumentService {
             Customer c = customerRepository.findById(partyId)
                     .filter(cust -> organizationId.equals(cust.getOrganizationId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Customer not found"));
-            if (c.getReceivableAccountId() != null) return c.getReceivableAccountId();
-            return accountRepository.findByOrganizationIdAndAccountCode(organizationId, "1050")
-                    .or(() -> accountRepository.findByOrganizationIdAndAccountTypeOrderByAccountCodeAsc(organizationId, AccountType.ASSET)
-                            .stream().filter(a -> "ACCOUNTS_RECEIVABLE".equalsIgnoreCase(a.getAccountSubtype())).findFirst())
-                    .map(ChartOfAccount::getId)
-                    .orElseThrow(() -> new IllegalStateException("Accounts Receivable ledger account not found"));
+            UUID arId = c.getReceivableAccountId();
+            if (arId == null) {
+                arId = accountRepository.findByOrganizationIdAndAccountCode(organizationId, "1050")
+                        .filter(ChartOfAccount::isActive)
+                        .or(() -> accountRepository.findByOrganizationIdAndAccountTypeOrderByAccountCodeAsc(organizationId, AccountType.ASSET)
+                                .stream()
+                                .filter(ChartOfAccount::isActive)
+                                .filter(a -> "ACCOUNTS_RECEIVABLE".equalsIgnoreCase(a.getAccountSubtype()))
+                                .findFirst())
+                        .map(ChartOfAccount::getId)
+                        .orElseThrow(() -> new IllegalStateException("Active Accounts Receivable ledger account not found"));
+            }
+            return validatePostingAccount(organizationId, arId, "Accounts Receivable", AccountType.ASSET);
         } else {
             Supplier s = supplierRepository.findById(partyId)
                     .filter(sup -> organizationId.equals(sup.getOrganizationId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Supplier not found"));
-            if (s.getPayableAccountId() != null) return s.getPayableAccountId();
-            return accountRepository.findByOrganizationIdAndAccountCode(organizationId, "2010")
-                    .or(() -> accountRepository.findByOrganizationIdAndAccountTypeOrderByAccountCodeAsc(organizationId, AccountType.LIABILITY)
-                            .stream().filter(a -> "ACCOUNTS_PAYABLE".equalsIgnoreCase(a.getAccountSubtype())).findFirst())
-                    .map(ChartOfAccount::getId)
-                    .orElseThrow(() -> new IllegalStateException("Accounts Payable ledger account not found"));
+            UUID apId = s.getPayableAccountId();
+            if (apId == null) {
+                apId = accountRepository.findByOrganizationIdAndAccountCode(organizationId, "2010")
+                        .filter(ChartOfAccount::isActive)
+                        .or(() -> accountRepository.findByOrganizationIdAndAccountTypeOrderByAccountCodeAsc(organizationId, AccountType.LIABILITY)
+                                .stream()
+                                .filter(ChartOfAccount::isActive)
+                                .filter(a -> "ACCOUNTS_PAYABLE".equalsIgnoreCase(a.getAccountSubtype()))
+                                .findFirst())
+                        .map(ChartOfAccount::getId)
+                        .orElseThrow(() -> new IllegalStateException("Active Accounts Payable ledger account not found"));
+            }
+            return validatePostingAccount(organizationId, apId, "Accounts Payable", AccountType.LIABILITY);
         }
     }
 
+    private UUID validatePostingAccount(UUID organizationId, UUID accountId, String label, AccountType expectedType) {
+        ChartOfAccount acc = accountRepository.findById(accountId)
+                .filter(a -> organizationId.equals(a.getOrganizationId()))
+                .orElseThrow(() -> new IllegalStateException(label + " ledger account does not belong to this organization"));
+        if (!acc.isActive()) {
+            throw new IllegalStateException(label + " ledger account '" + acc.getAccountName() + "' is inactive");
+        }
+        if (expectedType != null && acc.getAccountType() != expectedType) {
+            throw new IllegalStateException(label + " ledger account '" + acc.getAccountName() + "' must be of type " + expectedType);
+        }
+        return acc.getId();
+    }
+
     private void validateLineAccountsAndHsn(UUID organizationId, List<GstDocumentLineRequest> lines) {
+        boolean orgHasHsnMaster = hsnSacRepository.existsByOrganizationId(organizationId);
         for (GstDocumentLineRequest line : lines) {
             ChartOfAccount acc = accountRepository.findById(line.getAccountId())
                     .filter(a -> organizationId.equals(a.getOrganizationId()))
@@ -524,29 +597,43 @@ public class GstDocumentService {
                 if (!HSN_SAC_PATTERN.matcher(code).matches()) {
                     throw new IllegalArgumentException("Invalid HSN/SAC code format: " + line.getHsnSacCode());
                 }
+                Optional<GstHsnSacCode> masterOpt = hsnSacRepository.findByOrganizationIdAndCodeIgnoreCase(organizationId, code);
+                if (masterOpt.isPresent()) {
+                    if (!masterOpt.get().isActive()) {
+                        throw new IllegalArgumentException("HSN/SAC code '" + code + "' is inactive in organization master");
+                    }
+                } else if (orgHasHsnMaster) {
+                    throw new IllegalArgumentException("HSN/SAC code '" + code + "' is not found in this organization's HSN/SAC master");
+                }
             }
         }
     }
 
     private void validateRegistrationRules(UUID organizationId, GstDocumentType docType, GstCalculationResponse calc) {
+        validateRegistrationRules(organizationId, docType,
+                calc.getCgstTotal(), calc.getSgstTotal(), calc.getIgstTotal(), calc.getCessTotal());
+    }
+
+    private void validateRegistrationRules(UUID organizationId, GstDocumentType docType,
+                                           BigDecimal cgst, BigDecimal sgst, BigDecimal igst, BigDecimal cess) {
         GstSettings settings = settingsRepository.findByOrganizationId(organizationId)
                 .orElseThrow(() -> new IllegalStateException("GST settings must be configured for this organization"));
         boolean isSales = docType == GstDocumentType.SALES_INVOICE
                 || docType == GstDocumentType.SALES_CREDIT_NOTE
                 || docType == GstDocumentType.SALES_DEBIT_NOTE;
-        boolean hasTax = calc.getCgstTotal().compareTo(BigDecimal.ZERO) > 0
-                || calc.getSgstTotal().compareTo(BigDecimal.ZERO) > 0
-                || calc.getIgstTotal().compareTo(BigDecimal.ZERO) > 0
-                || calc.getCessTotal().compareTo(BigDecimal.ZERO) > 0;
+        boolean hasTax = (cgst != null && cgst.compareTo(BigDecimal.ZERO) > 0)
+                || (sgst != null && sgst.compareTo(BigDecimal.ZERO) > 0)
+                || (igst != null && igst.compareTo(BigDecimal.ZERO) > 0)
+                || (cess != null && cess.compareTo(BigDecimal.ZERO) > 0);
         if (isSales && settings.getRegistrationType() == GstRegistrationType.COMPOSITION && hasTax) {
             throw new IllegalArgumentException("Composition-registered businesses cannot charge output GST on sales documents");
         }
     }
 
     private void validateOriginalDocument(UUID organizationId, GstDocumentType docType, UUID partyId,
-                                          UUID originalDocumentId, BigDecimal noteGrandTotal) {
+                                          UUID originalDocumentId, BigDecimal noteGrandTotal, UUID excludeDocumentId) {
         if (originalDocumentId == null) return;
-        GstDocument orig = documentRepository.findByIdAndOrganizationId(originalDocumentId, organizationId)
+        GstDocument orig = documentRepository.findByIdAndOrganizationIdForUpdate(originalDocumentId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Original GST document does not belong to this organization"));
         if (orig.getStatus() != GstDocumentStatus.POSTED) {
             throw new IllegalStateException("Original GST document must be POSTED before linking a credit/debit note");
@@ -555,8 +642,21 @@ public class GstDocumentService {
             throw new IllegalArgumentException("Credit/Debit note party must match the original document party");
         }
         boolean isCreditNote = docType == GstDocumentType.SALES_CREDIT_NOTE || docType == GstDocumentType.PURCHASE_CREDIT_NOTE;
-        if (isCreditNote && noteGrandTotal.compareTo(orig.getGrandTotal()) > 0) {
-            throw new IllegalArgumentException("Credit note amount cannot exceed original document grand total (" + orig.getGrandTotal() + ")");
+        if (isCreditNote) {
+            BigDecimal existingCreditTotal = documentRepository.sumActiveCreditNotesForOriginalDocument(
+                    organizationId,
+                    originalDocumentId,
+                    List.of(GstDocumentType.SALES_CREDIT_NOTE, GstDocumentType.PURCHASE_CREDIT_NOTE),
+                    List.of(GstDocumentStatus.CANCELLED, GstDocumentStatus.REVERSED),
+                    excludeDocumentId);
+            if (existingCreditTotal == null) {
+                existingCreditTotal = BigDecimal.ZERO;
+            }
+            BigDecimal cumulative = existingCreditTotal.add(noteGrandTotal);
+            if (cumulative.compareTo(orig.getGrandTotal()) > 0) {
+                throw new IllegalArgumentException(
+                        "Cumulative credit notes (" + cumulative + ") cannot exceed original document grand total (" + orig.getGrandTotal() + ")");
+            }
         }
     }
 
