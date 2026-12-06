@@ -246,3 +246,166 @@ export interface PaginatedGstOriginalDocuments {
   totalPages: number;
   last: boolean;
 }
+
+export type GstReturnPeriodStatus = 'OPEN' | 'REVIEWED' | 'FINALIZED' | 'FILED';
+export type GstReturnSubmissionStatus = 'DRAFT' | 'FINALIZED' | 'FILED' | 'SUPERSEDED';
+
+export interface GstReturnPeriod {
+  id: string;
+  organizationId: string;
+  financialYearId?: string | null;
+  periodCode: string;
+  filingFrequency: GstFilingFrequency;
+  startDate: string;
+  endDate: string;
+  dueDate?: string | null;
+  status: GstReturnPeriodStatus;
+  lockedAt?: string | null;
+  gstr1Status?: GstReturnSubmissionStatus | null;
+  gstr3bStatus?: GstReturnSubmissionStatus | null;
+}
+
+export type GstItcEntryType =
+  | 'ELIGIBLE_PURCHASE'
+  | 'RCM_ITC'
+  | 'PURCHASE_CREDIT_NOTE'
+  | 'REVERSAL_RULE_37'
+  | 'REVERSAL_RULE_42_43'
+  | 'REVERSAL_SEC_17_5'
+  | 'RECLAIM'
+  | 'MANUAL_ADJUSTMENT';
+
+export type GstItcStatutoryStatus =
+  | 'PENDING_REVIEW'
+  | 'ELIGIBLE'
+  | 'INELIGIBLE'
+  | 'REVERSED'
+  | 'RECLAIMED';
+
+export type Gstr2bMatchStatus = 'UNMATCHED' | 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+
+export interface GstItcEntry {
+  id: string;
+  returnPeriodId: string;
+  sourceDocumentId: string;
+  sourceDocumentLineId: string;
+  sourceDocumentNumber?: string | null;
+  sourceDocumentDate?: string | null;
+  supplierName?: string | null;
+  supplierGstin?: string | null;
+  taxableValue: number;
+  entryType: GstItcEntryType;
+  accountingItcEligible: boolean;
+  statutoryStatus: GstItcStatutoryStatus;
+  gstr2bMatchStatus: Gstr2bMatchStatus;
+  reverseCharge: boolean;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount: number;
+  reversedCgstAmount: number;
+  reversedSgstAmount: number;
+  reversedIgstAmount: number;
+  reversedCessAmount: number;
+  reclaimedCgstAmount: number;
+  reclaimedSgstAmount: number;
+  reclaimedIgstAmount: number;
+  reclaimedCessAmount: number;
+  netCgstAmount: number;
+  netSgstAmount: number;
+  netIgstAmount: number;
+  netCessAmount: number;
+  ineligibleReason?: string | null;
+  notes?: string | null;
+  updatedAt?: string;
+}
+
+export interface PaginatedGstItcEntries {
+  content: GstItcEntry[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface GstItcRegisterResponse {
+  returnPeriodId: string;
+  periodCode: string;
+  totalGrossCgst: number;
+  totalGrossSgst: number;
+  totalGrossIgst: number;
+  totalGrossCess: number;
+  totalReversedCgst: number;
+  totalReversedSgst: number;
+  totalReversedIgst: number;
+  totalReversedCess: number;
+  totalReclaimedCgst: number;
+  totalReclaimedSgst: number;
+  totalReclaimedIgst: number;
+  totalReclaimedCess: number;
+  totalNetCgst: number;
+  totalNetSgst: number;
+  totalNetIgst: number;
+  totalNetCess: number;
+  eligibleCgst: number;
+  eligibleSgst: number;
+  eligibleIgst: number;
+  eligibleCess: number;
+  pendingReviewCgst: number;
+  pendingReviewSgst: number;
+  pendingReviewIgst: number;
+  pendingReviewCess: number;
+  ineligibleCgst: number;
+  ineligibleSgst: number;
+  ineligibleIgst: number;
+  ineligibleCess: number;
+  entries: PaginatedGstItcEntries;
+}
+
+export interface GstItcAdjustment {
+  id: string;
+  returnPeriodId: string;
+  itcEntryId?: string | null;
+  sourceDocumentId?: string | null;
+  sourceDocumentLineId?: string | null;
+  entryType: GstItcEntryType;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount: number;
+  gstr2bMatchStatus?: Gstr2bMatchStatus | null;
+  reason: string;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface PaginatedGstItcAdjustments {
+  content: GstItcAdjustment[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface GstItcAdjustmentRequest {
+  returnPeriodId: string;
+  itcEntryId?: string | null;
+  entryType: GstItcEntryType;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount: number;
+  gstr2bMatchStatus?: Gstr2bMatchStatus | null;
+  reason: string;
+  notes?: string;
+}
+
+export interface GstItcMatchUpdateRequest {
+  gstr2bMatchStatus?: Gstr2bMatchStatus;
+  statutoryStatus?: GstItcStatutoryStatus;
+  ineligibleReason?: string;
+  notes?: string;
+}

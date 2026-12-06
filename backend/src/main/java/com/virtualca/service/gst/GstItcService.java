@@ -12,8 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class GstItcService {
@@ -290,12 +291,20 @@ public class GstItcService {
         BigDecimal grossCgst = BigDecimal.ZERO, grossSgst = BigDecimal.ZERO, grossIgst = BigDecimal.ZERO, grossCess = BigDecimal.ZERO;
         BigDecimal revCgst = BigDecimal.ZERO, revSgst = BigDecimal.ZERO, revIgst = BigDecimal.ZERO, revCess = BigDecimal.ZERO;
         BigDecimal recCgst = BigDecimal.ZERO, recSgst = BigDecimal.ZERO, recIgst = BigDecimal.ZERO, recCess = BigDecimal.ZERO;
+        BigDecimal eligCgst = BigDecimal.ZERO, eligSgst = BigDecimal.ZERO, eligIgst = BigDecimal.ZERO, eligCess = BigDecimal.ZERO;
+        BigDecimal penCgst = BigDecimal.ZERO, penSgst = BigDecimal.ZERO, penIgst = BigDecimal.ZERO, penCess = BigDecimal.ZERO;
+        BigDecimal inelCgst = BigDecimal.ZERO, inelSgst = BigDecimal.ZERO, inelIgst = BigDecimal.ZERO, inelCess = BigDecimal.ZERO;
 
         for (GstItcEntry e : allEntries) {
-            grossCgst = grossCgst.add(safe(e.getCgstAmount()));
-            grossSgst = grossSgst.add(safe(e.getSgstAmount()));
-            grossIgst = grossIgst.add(safe(e.getIgstAmount()));
-            grossCess = grossCess.add(safe(e.getCessAmount()));
+            BigDecimal c = safe(e.getCgstAmount());
+            BigDecimal s = safe(e.getSgstAmount());
+            BigDecimal i = safe(e.getIgstAmount());
+            BigDecimal cs = safe(e.getCessAmount());
+
+            grossCgst = grossCgst.add(c);
+            grossSgst = grossSgst.add(s);
+            grossIgst = grossIgst.add(i);
+            grossCess = grossCess.add(cs);
 
             revCgst = revCgst.add(safe(e.getReversedCgstAmount()));
             revSgst = revSgst.add(safe(e.getReversedSgstAmount()));
@@ -306,13 +315,40 @@ public class GstItcService {
             recSgst = recSgst.add(safe(e.getReclaimedSgstAmount()));
             recIgst = recIgst.add(safe(e.getReclaimedIgstAmount()));
             recCess = recCess.add(safe(e.getReclaimedCessAmount()));
+
+            if (e.getStatutoryStatus() == GstItcStatutoryStatus.ELIGIBLE || e.getStatutoryStatus() == GstItcStatutoryStatus.RECLAIMED) {
+                eligCgst = eligCgst.add(c);
+                eligSgst = eligSgst.add(s);
+                eligIgst = eligIgst.add(i);
+                eligCess = eligCess.add(cs);
+            } else if (e.getStatutoryStatus() == GstItcStatutoryStatus.PENDING_REVIEW) {
+                penCgst = penCgst.add(c);
+                penSgst = penSgst.add(s);
+                penIgst = penIgst.add(i);
+                penCess = penCess.add(cs);
+            } else if (e.getStatutoryStatus() == GstItcStatutoryStatus.INELIGIBLE) {
+                inelCgst = inelCgst.add(c);
+                inelSgst = inelSgst.add(s);
+                inelIgst = inelIgst.add(i);
+                inelCess = inelCess.add(cs);
+            }
         }
 
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 100);
         Page<GstItcEntry> pageRes = itcEntryRepository.findByOrganizationIdAndReturnPeriodIdOrderByCreatedAtDesc(
                 organizationId, period.getId(), PageRequest.of(safePage, safeSize));
-        List<GstItcEntryResponse> items = pageRes.getContent().stream().map(this::toEntryResponse).toList();
+
+        Set<UUID> docIds = pageRes.getContent().stream().map(GstItcEntry::getSourceDocumentId).collect(Collectors.toSet());
+        Set<UUID> lineIds = pageRes.getContent().stream().map(GstItcEntry::getSourceDocumentLineId).collect(Collectors.toSet());
+        Map<UUID, GstDocument> docMap = docIds.isEmpty() ? Map.of()
+                : documentRepository.findAllById(docIds).stream().collect(Collectors.toMap(GstDocument::getId, Function.identity()));
+        Map<UUID, GstDocumentLine> lineMap = lineIds.isEmpty() ? Map.of()
+                : lineRepository.findAllById(lineIds).stream().collect(Collectors.toMap(GstDocumentLine::getId, Function.identity()));
+
+        List<GstItcEntryResponse> items = pageRes.getContent().stream()
+                .map(e -> toEntryResponse(e, docMap.get(e.getSourceDocumentId()), lineMap.get(e.getSourceDocumentLineId())))
+                .toList();
 
         return new GstItcRegisterResponse(
                 period.getId(),
@@ -324,11 +360,20 @@ public class GstItcService {
                 grossSgst.subtract(revSgst).add(recSgst),
                 grossIgst.subtract(revIgst).add(recIgst),
                 grossCess.subtract(revCess).add(recCess),
+                eligCgst, eligSgst, eligIgst, eligCess,
+                penCgst, penSgst, penIgst, penCess,
+                inelCgst, inelSgst, inelIgst, inelCess,
                 new PaginatedResponse<>(items, pageRes.getNumber(), pageRes.getSize(), pageRes.getTotalElements(), pageRes.getTotalPages(), pageRes.isLast())
         );
     }
 
     private GstItcEntryResponse toEntryResponse(GstItcEntry e) {
+        GstDocument doc = documentRepository.findByIdAndOrganizationId(e.getSourceDocumentId(), e.getOrganizationId()).orElse(null);
+        GstDocumentLine line = lineRepository.findById(e.getSourceDocumentLineId()).orElse(null);
+        return toEntryResponse(e, doc, line);
+    }
+
+    private GstItcEntryResponse toEntryResponse(GstItcEntry e, GstDocument doc, GstDocumentLine line) {
         BigDecimal netCgst = safe(e.getCgstAmount()).subtract(safe(e.getReversedCgstAmount())).add(safe(e.getReclaimedCgstAmount()));
         BigDecimal netSgst = safe(e.getSgstAmount()).subtract(safe(e.getReversedSgstAmount())).add(safe(e.getReclaimedSgstAmount()));
         BigDecimal netIgst = safe(e.getIgstAmount()).subtract(safe(e.getReversedIgstAmount())).add(safe(e.getReclaimedIgstAmount()));
@@ -339,6 +384,11 @@ public class GstItcService {
                 e.getReturnPeriodId(),
                 e.getSourceDocumentId(),
                 e.getSourceDocumentLineId(),
+                doc != null ? doc.getDocumentNumber() : null,
+                doc != null ? doc.getDocumentDate() : null,
+                doc != null ? doc.getPartyName() : null,
+                doc != null ? doc.getPartyGstin() : null,
+                line != null ? line.getTaxableValue() : BigDecimal.ZERO,
                 e.getEntryType(),
                 e.isAccountingItcEligible(),
                 e.getStatutoryStatus(),

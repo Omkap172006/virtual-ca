@@ -24,5 +24,17 @@ public record GstItcRegisterResponse(
         BigDecimal totalNetSgst,
         BigDecimal totalNetIgst,
         BigDecimal totalNetCess,
+        BigDecimal eligibleCgst,
+        BigDecimal eligibleSgst,
+        BigDecimal eligibleIgst,
+        BigDecimal eligibleCess,
+        BigDecimal pendingReviewCgst,
+        BigDecimal pendingReviewSgst,
+        BigDecimal pendingReviewIgst,
+        BigDecimal pendingReviewCess,
+        BigDecimal ineligibleCgst,
+        BigDecimal ineligibleSgst,
+        BigDecimal ineligibleIgst,
+        BigDecimal ineligibleCess,
         PaginatedResponse<GstItcEntryResponse> entries
 ) {}

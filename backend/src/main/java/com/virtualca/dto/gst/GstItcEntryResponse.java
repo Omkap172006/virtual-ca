@@ -5,6 +5,7 @@ import com.virtualca.model.gst.GstItcStatutoryStatus;
 import com.virtualca.model.gst.Gstr2bMatchStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -13,6 +14,11 @@ public record GstItcEntryResponse(
         UUID returnPeriodId,
         UUID sourceDocumentId,
         UUID sourceDocumentLineId,
+        String sourceDocumentNumber,
+        LocalDate sourceDocumentDate,
+        String supplierName,
+        String supplierGstin,
+        BigDecimal taxableValue,
         GstItcEntryType entryType,
         boolean accountingItcEligible,
         GstItcStatutoryStatus statutoryStatus,

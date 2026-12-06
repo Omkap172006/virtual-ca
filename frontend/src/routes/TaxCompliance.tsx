@@ -15,8 +15,9 @@ import {
 import { GstSettingsView } from './gst/GstSettingsView';
 import { GstTaxRatesView } from './gst/GstTaxRatesView';
 import { GstHsnSacView } from './gst/GstHsnSacView';
+import { GstItcView } from './gst/GstItcView';
 
-type GstTab = 'settings' | 'taxRates' | 'hsnSac';
+type GstTab = 'settings' | 'taxRates' | 'hsnSac' | 'itc';
 
 export const TaxCompliance: React.FC = () => {
   const { t } = useTranslation();
@@ -157,6 +158,15 @@ export const TaxCompliance: React.FC = () => {
           >
             {t('gst.tabs.hsnSac', 'HSN / SAC Master')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'itc'}
+            className={`tab-btn ${activeTab === 'itc' ? 'active' : ''}`}
+            onClick={() => setActiveTab('itc')}
+          >
+            {t('gst.tabs.itc', 'ITC Register & Reconciliation')}
+          </button>
         </div>
       </div>
 
@@ -197,6 +207,7 @@ export const TaxCompliance: React.FC = () => {
               onToggleHsnSacStatus={handleToggleHsnSacStatus}
             />
           )}
+          {activeTab === 'itc' && <GstItcView />}
         </>
       )}
     </div>
