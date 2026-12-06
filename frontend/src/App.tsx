@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import OrganizationSettings from './routes/OrganizationSettings';
 import AccountSettings from './routes/AccountSettings';
 import Accounting from './routes/Accounting';
+import Invoices from './routes/Invoices';
 import TaxCompliance from './routes/TaxCompliance';
 import Login from './routes/Login';
 import Register from './routes/Register';
@@ -128,7 +129,7 @@ const App: React.FC = () => {
               path="/invoices"
               element={
                 <ProtectedRoute>
-                  <ComingSoon moduleName="Invoices" />
+                  <Invoices />
                 </ProtectedRoute>
               }
             />

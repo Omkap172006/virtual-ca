@@ -1,0 +1,540 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChartOfAccount, Customer, Supplier } from '../../types/accounting';
+import {
+  GstCalculationResponse,
+  GstDocumentLineRequest,
+  GstDocumentRequest,
+  GstDocumentResponse,
+  GstDocumentType,
+  GstHsnSacCode,
+  GstTaxRate,
+} from '../../types/gst';
+
+interface GstDocumentFormProps {
+  initialDocument: GstDocumentResponse | null;
+  defaultDocumentType?: GstDocumentType;
+  customers: Customer[];
+  suppliers: Supplier[];
+  accounts: ChartOfAccount[];
+  taxRates: GstTaxRate[];
+  hsnCodes: GstHsnSacCode[];
+  postedDocuments: GstDocumentResponse[];
+  orgStateCode?: string;
+  onCalculatePreview: (payload: GstDocumentRequest) => Promise<GstCalculationResponse>;
+  onSaveDraft: (payload: GstDocumentRequest) => Promise<void>;
+  onUpdateDraft: (id: string, payload: GstDocumentRequest) => Promise<void>;
+  onCancelForm: () => void;
+}
+
+const DOC_TYPES: GstDocumentType[] = [
+  'SALES_INVOICE',
+  'PURCHASE_BILL',
+  'SALES_CREDIT_NOTE',
+  'PURCHASE_CREDIT_NOTE',
+  'SALES_DEBIT_NOTE',
+  'PURCHASE_DEBIT_NOTE',
+];
+
+const isSalesType = (t: GstDocumentType): boolean =>
+  t === 'SALES_INVOICE' || t === 'SALES_CREDIT_NOTE' || t === 'SALES_DEBIT_NOTE';
+
+const isCreditOrDebitNote = (t: GstDocumentType): boolean =>
+  t === 'SALES_CREDIT_NOTE' ||
+  t === 'PURCHASE_CREDIT_NOTE' ||
+  t === 'SALES_DEBIT_NOTE' ||
+  t === 'PURCHASE_DEBIT_NOTE';
+
+const createEmptyLine = (defaultAccountId = ''): GstDocumentLineRequest => ({
+  description: '',
+  hsnSacCode: '',
+  quantity: 1,
+  unitPrice: 0,
+  discountAmount: 0,
+  taxRateId: null,
+  accountId: defaultAccountId,
+  itcEligible: true,
+});
+
+export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
+  initialDocument,
+  defaultDocumentType = 'SALES_INVOICE',
+  customers,
+  suppliers,
+  accounts,
+  taxRates,
+  hsnCodes,
+  postedDocuments,
+  orgStateCode = '',
+  onCalculatePreview,
+  onSaveDraft,
+  onUpdateDraft,
+  onCancelForm,
+}) => {
+  const { t } = useTranslation();
+
+  const [documentType, setDocumentType] = useState<GstDocumentType>(
+    initialDocument?.documentType || defaultDocumentType
+  );
+  const [documentDate, setDocumentDate] = useState(
+    initialDocument?.documentDate || new Date().toISOString().slice(0, 10)
+  );
+  const [dueDate, setDueDate] = useState(initialDocument?.dueDate || '');
+  const [partyId, setPartyId] = useState(initialDocument?.partyId || '');
+  const [supplierStateCode, setSupplierStateCode] = useState(
+    initialDocument?.supplierStateCode || orgStateCode
+  );
+  const [placeOfSupplyStateCode, setPlaceOfSupplyStateCode] = useState(
+    initialDocument?.placeOfSupplyStateCode || orgStateCode
+  );
+  const [reverseCharge, setReverseCharge] = useState(initialDocument?.reverseCharge || false);
+  const [originalDocumentId, setOriginalDocumentId] = useState(
+    initialDocument?.originalDocumentId || ''
+  );
+  const [notes, setNotes] = useState(initialDocument?.notes || '');
+  const [lines, setLines] = useState<GstDocumentLineRequest[]>(() => {
+    if (initialDocument?.lines && initialDocument.lines.length > 0) {
+      return initialDocument.lines.map((l) => ({
+        description: l.description,
+        hsnSacCode: l.hsnSacCode || '',
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discountAmount: l.discountAmount || 0,
+        taxRateId: l.taxRateId || null,
+        accountId: l.accountId,
+        itcEligible: l.itcEligible,
+      }));
+    }
+    return [createEmptyLine(accounts[0]?.id || '')];
+  });
+
+  const [preview, setPreview] = useState<GstCalculationResponse | null>(null);
+  const [calculating, setCalculating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreview(null);
+  }, [documentType, documentDate, partyId, supplierStateCode, placeOfSupplyStateCode, lines]);
+
+  const salesSide = isSalesType(documentType);
+  const partyOptions = useMemo(() => {
+    return salesSide
+      ? customers.map((c) => ({ id: c.id, name: c.name, gstin: c.gstin }))
+      : suppliers.map((s) => ({ id: s.id, name: s.name, gstin: s.gstin }));
+  }, [salesSide, customers, suppliers]);
+
+  const activeTaxRates = useMemo(() => taxRates.filter((r) => r.active), [taxRates]);
+  const activeHsnCodes = useMemo(() => hsnCodes.filter((h) => h.active), [hsnCodes]);
+  const activeAccounts = useMemo(() => accounts.filter((a) => a.isActive !== false), [accounts]);
+
+  const eligibleOriginalDocs = useMemo(
+    () => postedDocuments.filter((d) => !partyId || d.partyId === partyId),
+    [postedDocuments, partyId]
+  );
+
+  const handlePartyChange = (selectedId: string) => {
+    setPartyId(selectedId);
+    const party = partyOptions.find((p) => p.id === selectedId);
+    if (party?.gstin && party.gstin.length >= 2) {
+      const partyState = party.gstin.substring(0, 2);
+      if (salesSide) {
+        setPlaceOfSupplyStateCode(partyState);
+      } else {
+        setSupplierStateCode(partyState);
+      }
+    }
+  };
+
+  const handleTypeChange = (nextType: GstDocumentType) => {
+    setDocumentType(nextType);
+    setPartyId('');
+    setOriginalDocumentId('');
+    if (isSalesType(nextType)) {
+      setReverseCharge(false);
+      if (orgStateCode) setSupplierStateCode(orgStateCode);
+    } else if (orgStateCode) {
+      setPlaceOfSupplyStateCode(orgStateCode);
+    }
+  };
+
+  const updateLine = (idx: number, patch: Partial<GstDocumentLineRequest>) => {
+    setLines((prev) => prev.map((line, i) => (i === idx ? { ...line, ...patch } : line)));
+  };
+
+  const handleHsnSelect = (idx: number, hsnCode: string) => {
+    const matched = activeHsnCodes.find((h) => h.code === hsnCode);
+    if (matched) {
+      updateLine(idx, {
+        hsnSacCode: matched.code,
+        description: lines[idx].description || matched.description,
+        taxRateId: matched.defaultTaxRateId || lines[idx].taxRateId || null,
+      });
+    } else {
+      updateLine(idx, { hsnSacCode: hsnCode });
+    }
+  };
+
+  const buildPayload = (): GstDocumentRequest => ({
+    documentType,
+    documentDate,
+    dueDate: dueDate || null,
+    partyId,
+    supplierStateCode: supplierStateCode.trim() || undefined,
+    placeOfSupplyStateCode: placeOfSupplyStateCode.trim() || undefined,
+    reverseCharge: salesSide ? false : reverseCharge,
+    originalDocumentId: originalDocumentId || null,
+    notes: notes.trim() || undefined,
+    lines: lines.map((l) => ({
+      description: l.description.trim(),
+      hsnSacCode: l.hsnSacCode?.trim() || undefined,
+      quantity: Number(l.quantity),
+      unitPrice: Number(l.unitPrice),
+      discountAmount: Number(l.discountAmount || 0),
+      taxRateId: l.taxRateId || null,
+      accountId: l.accountId,
+      itcEligible: salesSide ? true : l.itcEligible !== false,
+    })),
+  });
+
+  const validateForm = (): string | null => {
+    if (!partyId) return 'Please select a Customer or Supplier.';
+    if (!documentDate) return 'Document date is required.';
+    if (lines.length === 0) return 'At least one line item is required.';
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.description.trim()) return `Line ${i + 1}: description is required.`;
+      if (!l.accountId) return `Line ${i + 1}: ledger account is required.`;
+      if (Number(l.quantity) <= 0) return `Line ${i + 1}: quantity must be greater than zero.`;
+      if (Number(l.unitPrice) < 0) return `Line ${i + 1}: unit price cannot be negative.`;
+    }
+    return null;
+  };
+
+  const handleCalculate = async () => {
+    const validationErr = validateForm();
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError(null);
+    setCalculating(true);
+    try {
+      const res = await onCalculatePreview(buildPayload());
+      setPreview(res);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to calculate GST preview');
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validationErr = validateForm();
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      const payload = buildPayload();
+      if (initialDocument) {
+        await onUpdateDraft(initialDocument.id, payload);
+      } else {
+        await onSaveDraft(payload);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save GST document');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="content-card" style={{ marginBottom: '20px' }}>
+      <h3>
+        {initialDocument
+          ? t('gstDocs.editTitle', 'Edit Draft GST Document')
+          : t('gstDocs.createTitle', 'Create GST Document')}
+      </h3>
+
+      {error && (
+        <div className="message error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="org-form" noValidate>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="doc-type">{t('gstDocs.docType', 'Document Type')} *</label>
+            <select
+              id="doc-type"
+              value={documentType}
+              onChange={(e) => handleTypeChange(e.target.value as GstDocumentType)}
+            >
+              {DOC_TYPES.map((dt) => (
+                <option key={dt} value={dt}>
+                  {t(`gstDocs.types.${dt}`, dt)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="doc-party">{t('gstDocs.party', 'Customer / Supplier')} *</label>
+            <select id="doc-party" value={partyId} onChange={(e) => handlePartyChange(e.target.value)} required>
+              <option value="">{t('gstDocs.selectParty', 'Select Party')}</option>
+              {partyOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} {p.gstin ? `(${p.gstin})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="doc-date">{t('gstDocs.docDate', 'Date')} *</label>
+            <input id="doc-date" type="date" value={documentDate} onChange={(e) => setDocumentDate(e.target.value)} required />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="doc-due-date">{t('gstDocs.dueDate', 'Due Date')}</label>
+            <input id="doc-due-date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="doc-supp-state">{t('gstDocs.supplierState', 'Supplier State Code')}</label>
+            <input
+              id="doc-supp-state"
+              type="text"
+              maxLength={2}
+              value={supplierStateCode}
+              onChange={(e) => setSupplierStateCode(e.target.value)}
+              placeholder="27"
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="doc-pos-state">{t('gstDocs.posState', 'Place of Supply State Code')}</label>
+            <input
+              id="doc-pos-state"
+              type="text"
+              maxLength={2}
+              value={placeOfSupplyStateCode}
+              onChange={(e) => setPlaceOfSupplyStateCode(e.target.value)}
+              placeholder="27"
+            />
+          </div>
+
+          {isCreditOrDebitNote(documentType) && (
+            <div className="form-group">
+              <label htmlFor="doc-orig">{t('gstDocs.originalDoc', 'Original Document (Optional)')}</label>
+              <select id="doc-orig" value={originalDocumentId} onChange={(e) => setOriginalDocumentId(e.target.value)}>
+                <option value="">{t('none', 'None')}</option>
+                {eligibleOriginalDocs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.documentNumber} — {d.partyName} (₹{Number(d.grandTotal).toFixed(2)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!salesSide && (
+            <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '24px' }}>
+              <input
+                id="doc-rcm"
+                type="checkbox"
+                checked={reverseCharge}
+                onChange={(e) => setReverseCharge(e.target.checked)}
+                style={{ width: 'auto' }}
+              />
+              <label htmlFor="doc-rcm" style={{ margin: 0 }}>
+                {t('gstDocs.reverseCharge', 'Reverse Charge (RCM)')}
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px' }}>
+          <h4 style={{ margin: 0 }}>{t('gstDocs.lines', 'Line Items')}</h4>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setLines((prev) => [...prev, createEmptyLine(activeAccounts[0]?.id || '')])}
+          >
+            {t('gstDocs.addLine', '+ Add Line')}
+          </button>
+        </div>
+
+        <div className="table-responsive">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{t('gstDocs.hsnSac', 'HSN / SAC')}</th>
+                <th>{t('gstDocs.description', 'Description')} *</th>
+                <th>{t('gstDocs.qty', 'Qty')} *</th>
+                <th>{t('gstDocs.unitPrice', 'Unit Price')} *</th>
+                <th>{t('gstDocs.discount', 'Discount')}</th>
+                <th>{t('gstDocs.account', 'Ledger Account')} *</th>
+                <th>{t('gstDocs.taxRate', 'GST Rate')}</th>
+                {!salesSide && <th>{t('gstDocs.itcEligible', 'ITC Eligible')}</th>}
+                <th>{t('gst.common.actions', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line, idx) => (
+                <tr key={idx}>
+                  <td>
+                    <select
+                      aria-label={`Line ${idx + 1} HSN/SAC`}
+                      value={line.hsnSacCode || ''}
+                      onChange={(e) => handleHsnSelect(idx, e.target.value)}
+                    >
+                      <option value="">—</option>
+                      {activeHsnCodes.map((h) => (
+                        <option key={h.id} value={h.code}>
+                          {h.code} ({h.codeType})
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Line ${idx + 1} Description`}
+                      type="text"
+                      value={line.description}
+                      onChange={(e) => updateLine(idx, { description: e.target.value })}
+                      required
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Line ${idx + 1} Qty`}
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={line.quantity}
+                      onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
+                      style={{ width: '80px' }}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Line ${idx + 1} Unit Price`}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={line.unitPrice}
+                      onChange={(e) => updateLine(idx, { unitPrice: Number(e.target.value) })}
+                      style={{ width: '100px' }}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Line ${idx + 1} Discount`}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={line.discountAmount || 0}
+                      onChange={(e) => updateLine(idx, { discountAmount: Number(e.target.value) })}
+                      style={{ width: '90px' }}
+                    />
+                  </td>
+                  <td>
+                    <select
+                      aria-label={`Line ${idx + 1} Account`}
+                      value={line.accountId}
+                      onChange={(e) => updateLine(idx, { accountId: e.target.value })}
+                    >
+                      <option value="">{t('selectAccount', 'Select Account')}</option>
+                      {activeAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.accountCode} - {acc.accountName}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      aria-label={`Line ${idx + 1} Tax Rate`}
+                      value={line.taxRateId || ''}
+                      onChange={(e) => updateLine(idx, { taxRateId: e.target.value || null })}
+                    >
+                      <option value="">0% / Exempt</option>
+                      {activeTaxRates.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.name} ({Number(tr.ratePercent).toFixed(2)}%)
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  {!salesSide && (
+                    <td style={{ textAlign: 'center' }}>
+                      <input
+                        aria-label={`Line ${idx + 1} ITC Eligible`}
+                        type="checkbox"
+                        checked={line.itcEligible !== false}
+                        onChange={(e) => updateLine(idx, { itcEligible: e.target.checked })}
+                      />
+                    </td>
+                  )}
+                  <td>
+                    {lines.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        {t('gstDocs.removeLine', 'Remove')}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="form-group" style={{ marginTop: '12px' }}>
+          <label htmlFor="doc-notes">{t('gstDocs.notes', 'Notes')}</label>
+          <input id="doc-notes" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </div>
+
+        {preview && (
+          <div style={{ marginTop: '16px', padding: '14px', border: '1px solid #ffd5b8', borderRadius: '8px', background: '#fffaf5' }}>
+            <h4 style={{ marginTop: 0 }}>{t('gstDocs.previewTitle', 'Live Tax Breakdown')} ({preview.supplyType})</h4>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '0.95em' }}>
+              <span><strong>{t('gstDocs.taxable', 'Taxable Amount')}:</strong> ₹{Number(preview.taxableTotal).toFixed(2)}</span>
+              <span><strong>{t('gstDocs.cgst', 'CGST')}:</strong> ₹{Number(preview.cgstTotal).toFixed(2)}</span>
+              <span><strong>{t('gstDocs.sgst', 'SGST')}:</strong> ₹{Number(preview.sgstTotal).toFixed(2)}</span>
+              <span><strong>{t('gstDocs.igst', 'IGST')}:</strong> ₹{Number(preview.igstTotal).toFixed(2)}</span>
+              <span><strong>{t('gstDocs.cess', 'Cess')}:</strong> ₹{Number(preview.cessTotal).toFixed(2)}</span>
+              <span><strong>{t('gstDocs.roundOff', 'Round Off')}:</strong> ₹{Number(preview.roundOffAmount).toFixed(2)}</span>
+              <span style={{ color: '#FF6600' }}><strong>{t('gstDocs.grandTotal', 'Grand Total')}:</strong> ₹{Number(preview.grandTotal).toFixed(2)}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="form-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '16px' }}>
+          <button type="button" className="btn-secondary" onClick={handleCalculate} disabled={calculating}>
+            {calculating ? t('gstDocs.calculating', 'Calculating...') : t('gstDocs.calculateBtn', 'Calculate Tax Preview')}
+          </button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {initialDocument
+              ? t('gstDocs.updateDraft', 'Update Draft')
+              : t('gstDocs.saveDraft', 'Save Draft')}
+          </button>
+          <button type="button" className="btn-secondary" onClick={onCancelForm}>
+            {t('cancel', 'Cancel')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

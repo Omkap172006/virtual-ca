@@ -56,10 +56,10 @@ describe('App Layout and Navigation', () => {
 
     renderApp();
 
-    const invoicesLink = await screen.findByRole('link', { name: 'Invoices' });
-    fireEvent.click(invoicesLink);
+    const expensesLink = await screen.findByRole('link', { name: 'Expenses' });
+    fireEvent.click(expensesLink);
 
     expect(await screen.findByText('लवकरच येत आहे')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Invoices' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Expenses' })).toBeInTheDocument();
   });
 });
