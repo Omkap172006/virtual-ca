@@ -1759,9 +1759,21 @@ export const resources = {
   },
 };
 
+const getInitialLanguage = (): string => {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : null;
+    if (saved === 'en' || saved === 'hi' || saved === 'mr') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'en';
+};
+
 i18n.use(initReactI18next).init({
   resources,
-  lng: 'mr', // default language
+  lng: getInitialLanguage(), // primary default language
   fallbackLng: 'en',
   interpolation: { escapeValue: false },
 });

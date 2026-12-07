@@ -34,7 +34,13 @@ const App: React.FC = () => {
   const { user, isAuthenticated, logout, userOrganizations, activeOrgId, setActiveOrgId } = useAuth();
 
   const handleLanguageChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    i18n.changeLanguage(e.target.value);
+    const nextLang = e.target.value;
+    i18n.changeLanguage(nextLang);
+    try {
+      localStorage.setItem('preferredLanguage', nextLang);
+    } catch {
+      // Ignore storage access errors
+    }
   };
 
   return (
@@ -74,9 +80,9 @@ const App: React.FC = () => {
               onChange={handleLanguageChange}
               aria-label="Interface Language"
             >
-              <option value="mr">मराठी (Marathi)</option>
-              <option value="hi">हिन्दी (Hindi)</option>
               <option value="en">English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
             </select>
           </div>
         </header>
