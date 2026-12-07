@@ -480,6 +480,56 @@ class GstInventoryIntegrationTest {
     }
 
     @Test
+    void nonStock_purchaseBillAndSalesInvoice_skipWarehouseAndInventoryMovements() {
+        UUID nonStockId = UUID.randomUUID();
+        InventoryItem nonStock = new InventoryItem();
+        nonStock.setId(nonStockId);
+        nonStock.setOrganizationId(orgId);
+        nonStock.setSku("NS-BOX");
+        nonStock.setName("Packaging Box");
+        nonStock.setItemType(InventoryItemType.NON_STOCK);
+        nonStock.setBaseUnitId(pcsId);
+        nonStock.setActive(true);
+        when(itemRepo.findByIdAndOrganizationId(nonStockId, orgId)).thenReturn(Optional.of(nonStock));
+
+        // Purchase Bill with NON_STOCK item (expense account, no warehouse)
+        GstDocumentRequest billReq = buildPurchaseBillRequest(
+                nonStockId, null, pcsId, new BigDecimal("5"), new BigDecimal("50"), true, expAccId);
+        GstDocumentResponse billPosted = gstDocumentService.postDocument(
+                orgId, gstDocumentService.createDocument(orgId, billReq, actorId, "ca@test.com").getId(), actorId, "ca@test.com");
+        assertNull(billPosted.getStockMovementId());
+        assertNull(billPosted.getLines().get(0).getWarehouseId());
+        assertEquals(nonStockId, billPosted.getLines().get(0).getItemId());
+
+        // Sales Invoice with NON_STOCK item (no stock balance needed, no COGS journal)
+        GstDocumentRequest saleReq = new GstDocumentRequest();
+        saleReq.setDocumentType(GstDocumentType.SALES_INVOICE);
+        saleReq.setDocumentDate(LocalDate.of(2026, 4, 10));
+        saleReq.setPartyId(customerId);
+        GstDocumentLineRequest saleLine = new GstDocumentLineRequest();
+        saleLine.setItemId(nonStockId);
+        saleLine.setDescription("Packaging Box");
+        saleLine.setHsnSacCode("4819");
+        saleLine.setQuantity(new BigDecimal("5"));
+        saleLine.setUnitPrice(new BigDecimal("80"));
+        saleLine.setTaxRatePercent(new BigDecimal("18.00"));
+        saleLine.setAccountId(salesAccId);
+        saleReq.setLines(List.of(saleLine));
+        GstDocumentResponse salePosted = gstDocumentService.postDocument(
+                orgId, gstDocumentService.createDocument(orgId, saleReq, actorId, "ca@test.com").getId(), actorId, "ca@test.com");
+        assertNull(salePosted.getStockMovementId());
+        assertNull(salePosted.getCogsJournalEntryId());
+        assertEquals(0, movements.size());
+        assertEquals(2, postedJournals.size());
+
+        // Specifying warehouse for NON_STOCK item is rejected
+        GstDocumentRequest withWh = buildPurchaseBillRequest(
+                nonStockId, whDefaultId, pcsId, new BigDecimal("1"), new BigDecimal("50"), true, expAccId);
+        assertThrows(IllegalArgumentException.class,
+                () -> gstDocumentService.createDocument(orgId, withWh, actorId, "ca@test.com"));
+    }
+
+    @Test
     void salesInvoice_fifo_issuesStockAndPostsSingleCogsJournal() {
         // Receive 5 @ 100 on Apr 1 and 5 @ 120 on Apr 5
         postPurchase(LocalDate.of(2026, 4, 1), new BigDecimal("5"), new BigDecimal("100"));

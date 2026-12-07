@@ -121,9 +121,11 @@ public class GstInventoryIntegrationService {
             }
             line.setItemId(item.getId());
 
-            if (item.getItemType() == InventoryItemType.SERVICE) {
+            if (item.getItemType() == InventoryItemType.SERVICE
+                    || item.getItemType() == InventoryItemType.NON_STOCK) {
                 if (req.getWarehouseId() != null) {
-                    throw new IllegalArgumentException("Warehouse cannot be specified for SERVICE item " + item.getSku());
+                    throw new IllegalArgumentException(
+                            "Warehouse cannot be specified for " + item.getItemType() + " item " + item.getSku());
                 }
                 if (req.getUnitId() != null) {
                     validateActiveUnit(organizationId, req.getUnitId());

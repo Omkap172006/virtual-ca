@@ -793,4 +793,248 @@ describe('Invoices GST Documents UI', () => {
     await i18n.changeLanguage('mr');
     expect(await screen.findByText('परताव्यासाठी मूळ ओळ निवडा')).toBeInTheDocument();
   });
+
+  it('supports Purchase Bill STOCK/NON_STOCK/SERVICE item selection, unit conversions, and Manual / Custom fallback', async () => {
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/inventory/items?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'item-stock-1',
+                organizationId: orgId,
+                sku: 'SKU-STEEL',
+                name: 'Steel Plate',
+                description: 'Steel Plate 10mm',
+                itemType: 'STOCK',
+                baseUnitId: 'unit-pcs',
+                baseUnitCode: 'PCS',
+                hsnSacCode: '7208',
+                defaultTaxRateId: 'rate-1',
+                purchasePrice: 120,
+                sellingPrice: 180,
+                reorderLevel: 5,
+                inventoryAccountId: 'acc-exp',
+                salesAccountId: 'acc-rev',
+                active: true,
+                version: 1,
+              },
+              {
+                id: 'item-ns-1',
+                organizationId: orgId,
+                sku: 'NS-BOX',
+                name: 'Packing Box',
+                itemType: 'NON_STOCK',
+                baseUnitId: 'unit-pcs',
+                baseUnitCode: 'PCS',
+                purchasePrice: 25,
+                sellingPrice: 40,
+                reorderLevel: 0,
+                purchaseAccountId: 'acc-exp',
+                salesAccountId: 'acc-rev',
+                active: true,
+                version: 1,
+              },
+            ],
+            page: 0,
+            size: 100,
+            totalElements: 2,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/warehouses?')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'wh-1', organizationId: orgId, code: 'WH-MAIN', name: 'Main Warehouse', default: true, active: true, version: 1 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/units?')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'unit-pcs', organizationId: orgId, code: 'PCS', name: 'Pieces', active: true, version: 1 },
+            { id: 'unit-box', organizationId: orgId, code: 'BOX', name: 'Box', active: true, version: 1 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/unit-conversions?')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'conv-1', organizationId: orgId, fromUnitId: 'unit-box', toUnitId: 'unit-pcs', conversionFactor: 10, version: 1 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/settings?')) {
+        return new Response(
+          JSON.stringify({ organizationId: orgId, costingMethod: 'FIFO', allowNegativeStock: false, costingMethodLocked: true, version: 1 }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    fireEvent.change(screen.getByLabelText(/Document Type/i), { target: { value: 'PURCHASE_BILL' } });
+
+    const itemSelect = (await screen.findByLabelText('Line 1 Item')) as HTMLSelectElement;
+    await waitFor(() => expect(screen.getByText(/SKU-STEEL - Steel Plate/)).toBeInTheDocument());
+
+    // Select STOCK item -> populates defaults & shows warehouse and unit conversions
+    fireEvent.change(itemSelect, { target: { value: 'item-stock-1' } });
+    expect((screen.getByLabelText('Line 1 Description') as HTMLInputElement).value).toBe('Steel Plate 10mm');
+    expect((screen.getByLabelText('Line 1 Unit Price') as HTMLInputElement).value).toBe('120');
+    expect((screen.getByLabelText('Line 1 Warehouse') as HTMLSelectElement).value).toBe('wh-1');
+
+    const unitSelect = screen.getByLabelText('Line 1 Unit') as HTMLSelectElement;
+    expect(unitSelect.options).toHaveLength(2); // PCS and BOX
+    fireEvent.change(unitSelect, { target: { value: 'unit-box' } });
+    expect(unitSelect.value).toBe('unit-box');
+
+    // Switch to NON_STOCK -> omits warehouse selector
+    fireEvent.change(itemSelect, { target: { value: 'item-ns-1' } });
+    expect(screen.queryByLabelText('Line 1 Warehouse')).not.toBeInTheDocument();
+
+    // Switch back to Manual / Custom -> clears itemId/unitId while keeping description & price
+    fireEvent.change(itemSelect, { target: { value: '' } });
+    expect((screen.getByLabelText('Line 1 Description') as HTMLInputElement).value).toBe('Packing Box');
+    expect((screen.getByLabelText('Line 1 Unit Price') as HTMLInputElement).value).toBe('25');
+
+    // Re-select STOCK item and save draft
+    fireEvent.change(itemSelect, { target: { value: 'item-stock-1' } });
+    fireEvent.change(screen.getByLabelText(/Customer \/ Supplier/i), { target: { value: 'supp-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Draft/i }));
+
+    expect(await screen.findByText(/Saved draft INV-2026-0002/i)).toBeInTheDocument();
+    const postCall = fetchMock.mock.calls.find(
+      ([u, init]) => typeof u === 'string' && u.includes('/api/gst/documents?') && init?.method === 'POST'
+    );
+    expect(String(postCall![1]?.body)).toContain('"itemId":"item-stock-1"');
+    expect(String(postCall![1]?.body)).toContain('"warehouseId":"wh-1"');
+  });
+
+  it('displays Sales Invoice stock availability, handles error state, preserves draft values, and translates hi/mr', async () => {
+    const draftWithInactiveItem = {
+      ...baseDocs[0],
+      id: 'draft-inv-99',
+      documentType: 'SALES_INVOICE',
+      documentNumber: 'INV-2026-0099',
+      lines: [
+        {
+          ...baseDocs[0].lines[0],
+          description: 'Legacy Saved Description',
+          unitPrice: 999,
+          itemId: 'item-inactive-99',
+          itemSku: 'OLD-SKU',
+          itemName: 'Old Item',
+          warehouseId: 'wh-1',
+          warehouseCode: 'WH-MAIN',
+          unitId: 'unit-pcs',
+          unitCode: 'PCS',
+        },
+      ],
+    };
+
+    let failBalance = false;
+    setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents?')) {
+        return new Response(
+          JSON.stringify({ content: [draftWithInactiveItem], page: 0, size: 20, totalElements: 1, totalPages: 1, last: true }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/draft-inv-99?')) {
+        return new Response(JSON.stringify(draftWithInactiveItem), { status: 200 });
+      }
+      if (url.includes('/api/inventory/items?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'item-stock-1',
+                organizationId: orgId,
+                sku: 'SKU-STEEL',
+                name: 'Steel Plate',
+                itemType: 'STOCK',
+                baseUnitId: 'unit-pcs',
+                baseUnitCode: 'PCS',
+                purchasePrice: 120,
+                sellingPrice: 180,
+                reorderLevel: 5,
+                salesAccountId: 'acc-rev',
+                active: true,
+                version: 1,
+              },
+            ],
+            page: 0,
+            size: 100,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/warehouses?')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'wh-1', organizationId: orgId, code: 'WH-MAIN', name: 'Main Warehouse', default: true, active: true, version: 1 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/units?')) {
+        return new Response(
+          JSON.stringify([{ id: 'unit-pcs', organizationId: orgId, code: 'PCS', name: 'Pieces', active: true, version: 1 }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/balances?')) {
+        if (failBalance) return new Response(JSON.stringify({ message: 'Balance error' }), { status: 500 });
+        return new Response(
+          JSON.stringify({
+            content: [{ id: 'bal-1', itemId: 'item-stock-1', warehouseId: 'wh-1', quantityOnHand: 25, baseUnitCode: 'PCS' }],
+            page: 0,
+            size: 1,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    // 1) Open draft with inactive item -> preserves saved description, price, and itemId
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit$/i }));
+    expect((await screen.findByLabelText('Line 1 Description') as HTMLInputElement).value).toBe('Legacy Saved Description');
+    expect((screen.getByLabelText('Line 1 Unit Price') as HTMLInputElement).value).toBe('999');
+    expect((screen.getByLabelText('Line 1 Item') as HTMLSelectElement).value).toBe('item-inactive-99');
+
+    // 2) Select active STOCK item -> displays Available: 25 PCS & translates in hi/mr
+    fireEvent.change(screen.getByLabelText('Line 1 Item'), { target: { value: 'item-stock-1' } });
+    expect(await screen.findByText(/Available: 25 PCS/i)).toBeInTheDocument();
+
+    await i18n.changeLanguage('hi');
+    expect(await screen.findByText(/उपलब्ध: 25 PCS/i)).toBeInTheDocument();
+
+    await i18n.changeLanguage('mr');
+    expect(await screen.findByText(/उपलब्ध: 25 PCS/i)).toBeInTheDocument();
+
+    // 3) Balance error state when opening a new Sales Invoice with failing balance endpoint
+    await i18n.changeLanguage('en');
+    failBalance = true;
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    fireEvent.change(screen.getByLabelText('Line 1 Item'), { target: { value: 'item-stock-1' } });
+    expect(await screen.findByText(/Stock check failed/i)).toBeInTheDocument();
+  });
 });

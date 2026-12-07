@@ -14,6 +14,14 @@ import {
   GstTaxRate,
   PaginatedGstOriginalDocuments,
 } from '../../types/gst';
+import {
+  InventoryItem,
+  InventorySettings,
+  InventoryUnit,
+  InventoryUnitConversion,
+  InventoryWarehouse,
+  StockBalance,
+} from '../../types/inventory';
 
 interface GstDocumentFormProps {
   initialDocument: GstDocumentResponse | null;
@@ -32,6 +40,16 @@ interface GstDocumentFormProps {
   }) => Promise<PaginatedGstOriginalDocuments>;
   onFetchDocumentById?: (id: string) => Promise<GstDocumentResponse>;
   onFetchReturnableLines?: (originalDocumentId: string, excludeDocumentId?: string) => Promise<GstReturnableLineResponse[]>;
+  inventoryItems?: InventoryItem[];
+  inventoryItemsTotalPages?: number;
+  inventoryWarehouses?: InventoryWarehouse[];
+  inventoryUnits?: InventoryUnit[];
+  inventoryUnitConversions?: InventoryUnitConversion[];
+  inventorySettings?: InventorySettings | null;
+  inventoryError?: string | null;
+  onSearchInventoryItems?: (searchTerm: string) => Promise<InventoryItem[]>;
+  onFetchStockBalance?: (itemId: string, warehouseId: string) => Promise<StockBalance | null>;
+  onRetryInventoryMasters?: () => void;
   orgStateCode?: string;
   onCalculatePreview: (payload: GstDocumentRequest) => Promise<GstCalculationResponse>;
   onSaveDraft: (payload: GstDocumentRequest) => Promise<void>;
@@ -89,6 +107,16 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   onFetchEligibleOriginals,
   onFetchDocumentById,
   onFetchReturnableLines,
+  inventoryItems = [],
+  inventoryItemsTotalPages = 0,
+  inventoryWarehouses = [],
+  inventoryUnits = [],
+  inventoryUnitConversions = [],
+  inventorySettings = null,
+  inventoryError = null,
+  onSearchInventoryItems,
+  onFetchStockBalance,
+  onRetryInventoryMasters,
   orgStateCode = '',
   onCalculatePreview,
   onSaveDraft,
@@ -154,6 +182,13 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   const [returnableLoading, setReturnableLoading] = useState(false);
   const [returnableError, setReturnableError] = useState<string | null>(null);
 
+  const [itemSearch, setItemSearch] = useState('');
+  const [searchedItems, setSearchedItems] = useState<InventoryItem[] | null>(null);
+  const [itemSearching, setItemSearching] = useState(false);
+  const [stockBalances, setStockBalances] = useState<
+    Record<string, { loading: boolean; error?: string; balance?: StockBalance | null }>
+  >({});
+
   useEffect(() => {
     setPreview(null);
   }, [documentType, documentDate, partyId, supplierStateCode, placeOfSupplyStateCode, lines]);
@@ -171,6 +206,93 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
 
   const isNoteType = isCreditOrDebitNote(documentType);
   const isCreditNote = documentType === 'PURCHASE_CREDIT_NOTE' || documentType === 'SALES_CREDIT_NOTE';
+  const isBillOrInvoice = documentType === 'PURCHASE_BILL' || documentType === 'SALES_INVOICE';
+
+  const activeWarehouses = useMemo(
+    () => inventoryWarehouses.filter((w) => w.active),
+    [inventoryWarehouses]
+  );
+  const activeUnits = useMemo(() => inventoryUnits.filter((u) => u.active), [inventoryUnits]);
+  const defaultWarehouseId = useMemo(
+    () => activeWarehouses.find((w) => w.default)?.id || activeWarehouses[0]?.id || '',
+    [activeWarehouses]
+  );
+
+  const availableInventoryItems = useMemo(() => {
+    const base = searchedItems !== null ? searchedItems : inventoryItems;
+    return base.filter((it) => it.active);
+  }, [searchedItems, inventoryItems]);
+
+  const initialLineMetaByItemId = useMemo(() => {
+    const map: Record<string, { sku?: string | null; name?: string | null; warehouseCode?: string | null; unitCode?: string | null }> = {};
+    if (initialDocument?.lines) {
+      for (const l of initialDocument.lines) {
+        if (l.itemId) {
+          map[l.itemId] = {
+            sku: l.itemSku,
+            name: l.itemName,
+            warehouseCode: l.warehouseCode,
+            unitCode: l.unitCode,
+          };
+        }
+      }
+    }
+    return map;
+  }, [initialDocument]);
+
+  useEffect(() => {
+    if (!isBillOrInvoice || !onSearchInventoryItems) return;
+    const trimmed = itemSearch.trim();
+    if (!trimmed) {
+      setSearchedItems(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setItemSearching(true);
+      onSearchInventoryItems(trimmed)
+        .then((res) => {
+          if (!cancelled) setSearchedItems(res);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchedItems([]);
+        })
+        .finally(() => {
+          if (!cancelled) setItemSearching(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isBillOrInvoice, itemSearch, onSearchInventoryItems]);
+
+  useEffect(() => {
+    if (documentType !== 'SALES_INVOICE' || !onFetchStockBalance) return;
+    for (const l of lines) {
+      if (!l.itemId || !l.warehouseId) continue;
+      const item =
+        availableInventoryItems.find((i) => i.id === l.itemId) ||
+        inventoryItems.find((i) => i.id === l.itemId);
+      if (item && item.itemType !== 'STOCK') continue;
+      const key = `${l.itemId}:${l.warehouseId}`;
+      if (stockBalances[key]) continue;
+      setStockBalances((prev) => ({ ...prev, [key]: { loading: true } }));
+      onFetchStockBalance(l.itemId, l.warehouseId)
+        .then((bal) => {
+          setStockBalances((prev) => ({ ...prev, [key]: { loading: false, balance: bal } }));
+        })
+        .catch((err: unknown) => {
+          setStockBalances((prev) => ({
+            ...prev,
+            [key]: {
+              loading: false,
+              error: err instanceof Error ? err.message : 'Stock check failed',
+            },
+          }));
+        });
+    }
+  }, [documentType, lines, availableInventoryItems, inventoryItems, stockBalances, onFetchStockBalance]);
 
   useEffect(() => {
     if (!isCreditNote || !originalDocumentId || !onFetchReturnableLines) {
@@ -312,6 +434,62 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     setLines((prev) => prev.map((line, i) => (i === idx ? { ...line, ...patch } : line)));
   };
 
+  const getSupportedUnitsForItem = (item?: InventoryItem): InventoryUnit[] => {
+    if (!item) return [];
+    const allowedIds = new Set<string>([item.baseUnitId]);
+    for (const c of inventoryUnitConversions) {
+      if (c.toUnitId === item.baseUnitId) allowedIds.add(c.fromUnitId);
+      if (c.fromUnitId === item.baseUnitId) allowedIds.add(c.toUnitId);
+    }
+    return activeUnits.filter((u) => allowedIds.has(u.id));
+  };
+
+  const handleItemSelect = (idx: number, selectedItemId: string) => {
+    if (!selectedItemId) {
+      updateLine(idx, { itemId: null, warehouseId: null, unitId: null });
+      return;
+    }
+    const item =
+      availableInventoryItems.find((i) => i.id === selectedItemId) ||
+      inventoryItems.find((i) => i.id === selectedItemId);
+    if (!item) return;
+
+    const currentLine = lines[idx];
+    const isStock = item.itemType === 'STOCK';
+
+    let candidateAccountId: string | null | undefined = null;
+    if (documentType === 'PURCHASE_BILL') {
+      candidateAccountId = isStock
+        ? item.inventoryAccountId || inventorySettings?.defaultInventoryAccountId
+        : item.purchaseAccountId;
+    } else if (documentType === 'SALES_INVOICE') {
+      candidateAccountId = item.salesAccountId;
+    }
+    const validAccountId =
+      candidateAccountId && activeAccounts.some((a) => a.id === candidateAccountId)
+        ? candidateAccountId
+        : currentLine.accountId;
+
+    const validTaxRateId =
+      item.defaultTaxRateId && activeTaxRates.some((r) => r.id === item.defaultTaxRateId)
+        ? item.defaultTaxRateId
+        : currentLine.taxRateId;
+
+    const defaultPrice =
+      documentType === 'PURCHASE_BILL' ? item.purchasePrice : item.sellingPrice;
+
+    updateLine(idx, {
+      itemId: item.id,
+      warehouseId: isStock ? defaultWarehouseId || null : null,
+      unitId: item.baseUnitId,
+      description: item.description || item.name,
+      hsnSacCode: item.hsnSacCode || currentLine.hsnSacCode || '',
+      taxRateId: validTaxRateId ?? null,
+      unitPrice: Number(defaultPrice ?? currentLine.unitPrice),
+      accountId: validAccountId,
+    });
+  };
+
   const handleHsnSelect = (idx: number, hsnCode: string) => {
     const matched = activeHsnCodes.find((h) => h.code === hsnCode);
     if (matched) {
@@ -396,6 +574,14 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       if (!l.accountId) return `Line ${i + 1}: ledger account is required.`;
       if (Number(l.quantity) <= 0) return `Line ${i + 1}: quantity must be greater than zero.`;
       if (Number(l.unitPrice) < 0) return `Line ${i + 1}: unit price cannot be negative.`;
+      if (isBillOrInvoice && l.itemId) {
+        const it =
+          availableInventoryItems.find((item) => item.id === l.itemId) ||
+          inventoryItems.find((item) => item.id === l.itemId);
+        if (it?.itemType === 'STOCK' && !l.warehouseId) {
+          return t('gstDocs.warehouseRequiredForStock', `Line ${i + 1}: warehouse is required for stock items.`);
+        }
+      }
       if (l.originalDocumentLineId) {
         const matchedRl = returnableLines.find(
           (rl) => rl.originalDocumentLineId === l.originalDocumentLineId
@@ -693,21 +879,50 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px', flexWrap: 'wrap', gap: '8px' }}>
           <h4 style={{ margin: 0 }}>{t('gstDocs.lines', 'Line Items')}</h4>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => setLines((prev) => [...prev, createEmptyLine(activeAccounts[0]?.id || '')])}
-          >
-            {t('gstDocs.addLine', '+ Add Line')}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {isBillOrInvoice && (inventoryItemsTotalPages > 1 || Boolean(onSearchInventoryItems)) && (inventoryItems.length > 0 || inventoryItemsTotalPages > 1) && (
+              <input
+                type="search"
+                aria-label={t('gstDocs.searchItemPlaceholder', 'Search inventory items...')}
+                placeholder={t('gstDocs.searchItemPlaceholder', 'Search inventory items...')}
+                value={itemSearch}
+                onChange={(e) => setItemSearch(e.target.value)}
+                style={{ width: '210px', padding: '4px 8px' }}
+              />
+            )}
+            {itemSearching && (
+              <small style={{ color: '#666' }}>{t('gstDocs.loadingItems', 'Searching items...')}</small>
+            )}
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => setLines((prev) => [...prev, createEmptyLine(activeAccounts[0]?.id || '')])}
+            >
+              {t('gstDocs.addLine', '+ Add Line')}
+            </button>
+          </div>
         </div>
+
+        {isBillOrInvoice && inventoryError && (
+          <div className="message error" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span>{inventoryError}</span>
+            {onRetryInventoryMasters && (
+              <button type="button" className="btn-secondary btn-sm" onClick={onRetryInventoryMasters}>
+                {t('gstDocs.retry', 'Retry')}
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="table-responsive">
           <table className="data-table">
             <thead>
               <tr>
+                {isBillOrInvoice && <th>{t('gstDocs.item', 'Item')}</th>}
+                {isBillOrInvoice && <th>{t('gstDocs.warehouse', 'Warehouse')}</th>}
+                {isBillOrInvoice && <th>{t('gstDocs.unit', 'Unit')}</th>}
                 <th>{t('gstDocs.hsnSac', 'HSN / SAC')}</th>
                 <th>{t('gstDocs.description', 'Description')} *</th>
                 <th>{t('gstDocs.qty', 'Qty')} *</th>
@@ -727,8 +942,101 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                   : undefined;
                 const lockPurchaseValuation =
                   documentType === 'PURCHASE_CREDIT_NOTE' && Boolean(line.itemId && line.originalDocumentLineId);
+                const selectedItem = line.itemId
+                  ? availableInventoryItems.find((i) => i.id === line.itemId) ||
+                    inventoryItems.find((i) => i.id === line.itemId)
+                  : undefined;
+                const isStockItem = selectedItem?.itemType === 'STOCK';
+                const supportedUnits = getSupportedUnitsForItem(selectedItem);
+                const balKey =
+                  documentType === 'SALES_INVOICE' && isStockItem && line.itemId && line.warehouseId
+                    ? `${line.itemId}:${line.warehouseId}`
+                    : '';
+                const stockEntry = balKey ? stockBalances[balKey] : undefined;
+                const savedMeta = line.itemId ? initialLineMetaByItemId[line.itemId] : undefined;
                 return (
                 <tr key={idx}>
+                  {isBillOrInvoice && (
+                    <td>
+                      <select
+                        aria-label={`Line ${idx + 1} Item`}
+                        value={line.itemId || ''}
+                        onChange={(e) => handleItemSelect(idx, e.target.value)}
+                      >
+                        <option value="">{t('gstDocs.manualCustomItem', 'Manual / Custom')}</option>
+                        {line.itemId && !selectedItem && (
+                          <option value={line.itemId}>
+                            {savedMeta?.sku ? `${savedMeta.sku} - ${savedMeta.name || ''}` : line.itemId}
+                          </option>
+                        )}
+                        {availableInventoryItems.map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.sku ? `${it.sku} - ` : ''}{it.name} ({it.itemType})
+                          </option>
+                        ))}
+                      </select>
+                      {documentType === 'SALES_INVOICE' && isStockItem && line.warehouseId && (
+                        <small style={{ display: 'block', marginTop: '2px', color: stockEntry?.error ? '#b91c1c' : '#9a3412' }}>
+                          {stockEntry?.loading
+                            ? t('gstDocs.checkingStock', 'Checking stock...')
+                            : stockEntry?.error
+                              ? t('gstDocs.stockCheckFailed', 'Stock check failed')
+                              : stockEntry
+                                ? `${t('gstDocs.availableStock', 'Available')}: ${stockEntry.balance ? stockEntry.balance.quantityOnHand : 0} ${stockEntry.balance?.baseUnitCode || selectedItem?.baseUnitCode || ''}`
+                                : ''}
+                        </small>
+                      )}
+                    </td>
+                  )}
+                  {isBillOrInvoice && (
+                    <td>
+                      {isStockItem ? (
+                        <select
+                          aria-label={`Line ${idx + 1} Warehouse`}
+                          value={line.warehouseId || ''}
+                          onChange={(e) => updateLine(idx, { warehouseId: e.target.value || null })}
+                        >
+                          <option value="">{t('gstDocs.selectWarehouse', 'Select Warehouse')}</option>
+                          {line.warehouseId && !activeWarehouses.some((w) => w.id === line.warehouseId) && (
+                            <option value={line.warehouseId}>
+                              {savedMeta?.warehouseCode || line.warehouseId}
+                            </option>
+                          )}
+                          {activeWarehouses.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.code} - {w.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </td>
+                  )}
+                  {isBillOrInvoice && (
+                    <td>
+                      {selectedItem ? (
+                        <select
+                          aria-label={`Line ${idx + 1} Unit`}
+                          value={line.unitId || selectedItem.baseUnitId}
+                          onChange={(e) => updateLine(idx, { unitId: e.target.value || null })}
+                        >
+                          {line.unitId && !supportedUnits.some((u) => u.id === line.unitId) && (
+                            <option value={line.unitId}>
+                              {savedMeta?.unitCode || line.unitId}
+                            </option>
+                          )}
+                          {supportedUnits.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.code} - {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </td>
+                  )}
                   <td>
                     <select
                       aria-label={`Line ${idx + 1} HSN/SAC`}

@@ -16,6 +16,16 @@ import {
   PaginatedGstDocuments,
   PaginatedGstOriginalDocuments,
 } from '../types/gst';
+import {
+  InventoryItem,
+  InventorySettings,
+  InventoryUnit,
+  InventoryUnitConversion,
+  InventoryWarehouse,
+  PaginatedInventoryItems,
+  PaginatedStockBalances,
+  StockBalance,
+} from '../types/inventory';
 import { GstDocumentForm } from './gst/GstDocumentForm';
 import { GstDocumentDetailModal } from './gst/GstDocumentDetailModal';
 
@@ -58,6 +68,14 @@ export const Invoices: React.FC = () => {
   const [taxRates, setTaxRates] = useState<GstTaxRate[]>([]);
   const [hsnCodes, setHsnCodes] = useState<GstHsnSacCode[]>([]);
   const [gstSettings, setGstSettings] = useState<GstSettings | null>(null);
+
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryItemsTotalPages, setInventoryItemsTotalPages] = useState(0);
+  const [inventoryWarehouses, setInventoryWarehouses] = useState<InventoryWarehouse[]>([]);
+  const [inventoryUnits, setInventoryUnits] = useState<InventoryUnit[]>([]);
+  const [inventoryConversions, setInventoryConversions] = useState<InventoryUnitConversion[]>([]);
+  const [inventorySettings, setInventorySettings] = useState<InventorySettings | null>(null);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +132,63 @@ export const Invoices: React.FC = () => {
     } catch {
       // Master fetch errors surface on document actions if needed
     }
+
+    try {
+      setInventoryError(null);
+      const [itemsRes, whRes, unitRes, convRes, invSetRes] = await Promise.allSettled([
+        request('GET', `/api/inventory/items?organizationId=${activeOrgId}&activeOnly=true&page=0&size=100`),
+        request('GET', `/api/inventory/warehouses?organizationId=${activeOrgId}&activeOnly=true`),
+        request('GET', `/api/inventory/units?organizationId=${activeOrgId}&activeOnly=true`),
+        request('GET', `/api/inventory/unit-conversions?organizationId=${activeOrgId}`),
+        request('GET', `/api/inventory/settings?organizationId=${activeOrgId}`),
+      ]);
+      if (itemsRes.status === 'fulfilled' && itemsRes.value) {
+        const paged = itemsRes.value as PaginatedInventoryItems;
+        setInventoryItems(Array.isArray(paged.content) ? paged.content : []);
+        setInventoryItemsTotalPages(paged.totalPages ?? 0);
+      } else if (itemsRes.status === 'rejected') {
+        setInventoryError(itemsRes.reason instanceof Error ? itemsRes.reason.message : 'Failed to load inventory items');
+      }
+      if (whRes.status === 'fulfilled') setInventoryWarehouses(Array.isArray(whRes.value) ? whRes.value : []);
+      if (unitRes.status === 'fulfilled') setInventoryUnits(Array.isArray(unitRes.value) ? unitRes.value : []);
+      if (convRes.status === 'fulfilled') setInventoryConversions(Array.isArray(convRes.value) ? convRes.value : []);
+      if (invSetRes.status === 'fulfilled') setInventorySettings(invSetRes.value || null);
+    } catch {
+      // Inventory master loading is non-blocking for manual invoices
+    }
   }, [activeOrgId, request]);
+
+  const searchInventoryItems = useCallback(
+    async (searchTerm: string): Promise<InventoryItem[]> => {
+      if (!activeOrgId) return [];
+      const params = new URLSearchParams({
+        organizationId: activeOrgId,
+        activeOnly: 'true',
+        page: '0',
+        size: '50',
+      });
+      if (searchTerm.trim()) params.set('search', searchTerm.trim());
+      const res: PaginatedInventoryItems = await request('GET', `/api/inventory/items?${params.toString()}`);
+      return Array.isArray(res?.content) ? res.content : [];
+    },
+    [activeOrgId, request]
+  );
+
+  const fetchStockBalance = useCallback(
+    async (itemId: string, warehouseId: string): Promise<StockBalance | null> => {
+      if (!activeOrgId || !itemId || !warehouseId) return null;
+      const params = new URLSearchParams({
+        organizationId: activeOrgId,
+        itemId,
+        warehouseId,
+        page: '0',
+        size: '1',
+      });
+      const res: PaginatedStockBalances = await request('GET', `/api/inventory/balances?${params.toString()}`);
+      return Array.isArray(res?.content) && res.content.length > 0 ? res.content[0] : null;
+    },
+    [activeOrgId, request]
+  );
 
   useEffect(() => {
     fetchDocuments();
@@ -332,6 +406,16 @@ export const Invoices: React.FC = () => {
           onFetchEligibleOriginals={fetchEligibleOriginals}
           onFetchDocumentById={fetchDocumentById}
           onFetchReturnableLines={fetchReturnableLines}
+          inventoryItems={inventoryItems}
+          inventoryItemsTotalPages={inventoryItemsTotalPages}
+          inventoryWarehouses={inventoryWarehouses}
+          inventoryUnits={inventoryUnits}
+          inventoryUnitConversions={inventoryConversions}
+          inventorySettings={inventorySettings}
+          inventoryError={inventoryError}
+          onSearchInventoryItems={searchInventoryItems}
+          onFetchStockBalance={fetchStockBalance}
+          onRetryInventoryMasters={fetchSupportingMasters}
           orgStateCode={gstSettings?.stateCode || ''}
           onCalculatePreview={handleCalculatePreview}
           onSaveDraft={handleSaveDraft}
