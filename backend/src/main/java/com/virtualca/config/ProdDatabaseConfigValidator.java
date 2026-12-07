@@ -66,6 +66,23 @@ public class ProdDatabaseConfigValidator implements BeanFactoryPostProcessor, En
             throw new IllegalStateException(
                     "SPRING_DATASOURCE_PASSWORD must be configured when the 'prod' profile is active.");
         }
+
+        String flywayUrl = env.getProperty("spring.flyway.url", "");
+        if (!flywayUrl.isBlank()) {
+            String lowerFlywayUrl = flywayUrl.trim().toLowerCase(Locale.ROOT);
+            if (!lowerFlywayUrl.startsWith("jdbc:postgresql://")) {
+                throw new IllegalStateException(
+                        "spring.flyway.url must be a valid PostgreSQL JDBC URL starting with 'jdbc:postgresql://' when set.");
+            }
+            if (lowerFlywayUrl.contains("://localhost") || lowerFlywayUrl.contains("://127.0.0.1")) {
+                throw new IllegalStateException(
+                        "spring.flyway.url must not point to localhost or 127.0.0.1 in production.");
+            }
+            if (lowerFlywayUrl.contains("sslmode=disable") || lowerFlywayUrl.contains("ssl=false")) {
+                throw new IllegalStateException(
+                        "SSL must not be disabled in spring.flyway.url for production database connections.");
+            }
+        }
     }
 
     private static String resolveProperty(Environment env, String key, String envVarName) {

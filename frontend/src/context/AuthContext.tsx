@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { extractErrorMessage, parseJsonResponse } from '../utils/http';
 
 export interface User {
   id: string;
@@ -71,7 +72,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         credentials: 'include',
       });
       if (res.ok) {
-        const orgs: OrganizationSummary[] = await res.json();
+        const orgs = await parseJsonResponse<OrganizationSummary[]>(res, { allowEmpty: true });
+        if (!Array.isArray(orgs)) {
+          return [];
+        }
         setUserOrganizations(orgs);
         const orgIds = orgs.map(o => o.id);
         setOrganizationIds(orgIds);
@@ -105,9 +109,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             credentials: 'include',
           });
           if (res.ok) {
-            const userData = await res.json();
-            setUser(userData);
-            sessionStorage.setItem('authUser', JSON.stringify(userData));
+            const userData = await parseJsonResponse<User | null>(res, { allowEmpty: true });
+            if (userData && userData.id) {
+              setUser(userData);
+              sessionStorage.setItem('authUser', JSON.stringify(userData));
+            }
           } else {
             // Token expired or invalid
             sessionStorage.removeItem('authToken');
@@ -142,11 +148,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Invalid email or password');
+      throw new Error(await extractErrorMessage(res, 'Invalid email or password'));
     }
 
-    const data = await res.json();
+    const data = await parseJsonResponse<{
+      token?: string;
+      user?: User;
+      organizationIds?: string[];
+    }>(res, {
+      allowEmpty: false,
+      emptyErrorMessage: 'Server returned an empty response during sign in. Please verify the API configuration.',
+    });
+    if (!data?.token || !data?.user) {
+      throw new Error('Server returned an incomplete authentication response.');
+    }
     setToken(data.token);
     setUser(data.user);
     setOrganizationIds(data.organizationIds || []);
@@ -169,11 +184,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Registration failed');
+      throw new Error(await extractErrorMessage(res, 'Registration failed'));
     }
 
-    const data = await res.json();
+    const data = await parseJsonResponse<{
+      token?: string;
+      user?: User;
+      organizationIds?: string[];
+    }>(res, {
+      allowEmpty: false,
+      emptyErrorMessage: 'Server returned an empty response during registration. Please verify the API configuration.',
+    });
+    if (!data?.token || !data?.user) {
+      throw new Error('Server returned an incomplete registration response.');
+    }
     setToken(data.token);
     setUser(data.user);
     setOrganizationIds(data.organizationIds || []);

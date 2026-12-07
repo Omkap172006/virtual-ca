@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { extractErrorMessage, parseJsonResponse } from '../utils/http';
 
 /**
  * Standardized API client that attaches the JWT Bearer token and active tenant
@@ -39,16 +40,11 @@ export const useApi = () => {
         if (response.status === 401 && !isPublicAuthRoute) {
           await logout();
         }
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.message || response.statusText);
+        throw new Error(await extractErrorMessage(response, 'Request failed'));
       }
 
-      // Handle 204 No Content
-      if (response.status === 204) {
-        return null;
-      }
-
-      return response.json();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return parseJsonResponse<any>(response, { allowEmpty: true });
     },
     [apiBase, token, activeOrgId, logout]
   );
@@ -75,8 +71,7 @@ export const useApi = () => {
         if (response.status === 401) {
           await logout();
         }
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.message || 'Failed to download file');
+        throw new Error(await extractErrorMessage(response, 'Failed to download file'));
       }
 
       const blob = await response.blob();
