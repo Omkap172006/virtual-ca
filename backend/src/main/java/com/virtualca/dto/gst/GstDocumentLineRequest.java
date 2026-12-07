@@ -1,5 +1,6 @@
 package com.virtualca.dto.gst;
 
+import com.virtualca.model.gst.GstDebitAdjustmentMode;
 import com.virtualca.model.gst.GstSupplyCategory;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -46,6 +47,7 @@ public class GstDocumentLineRequest {
     private UUID warehouseId;
     private UUID unitId;
     private UUID originalDocumentLineId;
+    private GstDebitAdjustmentMode debitAdjustmentMode;
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
@@ -77,4 +79,6 @@ public class GstDocumentLineRequest {
     public void setUnitId(UUID unitId) { this.unitId = unitId; }
     public UUID getOriginalDocumentLineId() { return originalDocumentLineId; }
     public void setOriginalDocumentLineId(UUID originalDocumentLineId) { this.originalDocumentLineId = originalDocumentLineId; }
+    public GstDebitAdjustmentMode getDebitAdjustmentMode() { return debitAdjustmentMode; }
+    public void setDebitAdjustmentMode(GstDebitAdjustmentMode debitAdjustmentMode) { this.debitAdjustmentMode = debitAdjustmentMode; }
 }

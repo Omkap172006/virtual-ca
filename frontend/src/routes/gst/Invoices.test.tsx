@@ -1037,4 +1037,196 @@ describe('Invoices GST Documents UI', () => {
     fireEvent.change(screen.getByLabelText('Line 1 Item'), { target: { value: 'item-stock-1' } });
     expect(await screen.findByText(/Stock check failed/i)).toBeInTheDocument();
   });
+
+  it('supports Debit Note VALUE_ONLY default, QUANTITY_ADDITION with original line and stock display, draft preservation, and hi/mr labels', async () => {
+    const draftDebitNote = {
+      ...baseDocs[0],
+      id: 'dn-draft-1',
+      documentType: 'SALES_DEBIT_NOTE',
+      documentNumber: 'SDN-2026-0001',
+      originalDocumentId: 'inv-1',
+      lines: [
+        {
+          ...baseDocs[0].lines[0],
+          itemId: 'item-stock-1',
+          itemSku: 'SKU-STEEL',
+          itemName: 'Steel Plate',
+          warehouseId: 'wh-1',
+          warehouseCode: 'WH-MAIN',
+          unitId: 'unit-pcs',
+          unitCode: 'PCS',
+          originalDocumentLineId: 'orig-inv-line-1',
+          debitAdjustmentMode: 'QUANTITY_ADDITION',
+        },
+      ],
+    };
+
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents?')) {
+        return new Response(
+          JSON.stringify({ content: [draftDebitNote], page: 0, size: 20, totalElements: 1, totalPages: 1, last: true }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/dn-draft-1?')) {
+        return new Response(JSON.stringify(draftDebitNote), { status: 200 });
+      }
+      if (url.includes('/api/gst/documents/eligible-originals?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'inv-1',
+                documentNumber: 'INV-2026-0099',
+                documentType: 'SALES_INVOICE',
+                partyId: 'cust-1',
+                partyName: 'Acme Retail Pvt Ltd',
+                documentDate: '2026-04-05',
+                grandTotal: 1180,
+              },
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/inv-1/returnable-lines')) {
+        return new Response(
+          JSON.stringify([
+            {
+              originalDocumentLineId: 'orig-inv-line-1',
+              lineNumber: 1,
+              description: 'Steel Plate',
+              itemId: 'item-stock-1',
+              itemSku: 'SKU-STEEL',
+              itemName: 'Steel Plate',
+              itemType: 'STOCK',
+              warehouseId: 'wh-1',
+              warehouseCode: 'WH-MAIN',
+              unitId: 'unit-pcs',
+              unitCode: 'PCS',
+              originalQuantity: 5,
+              returnedQuantity: 0,
+              remainingReturnableQuantity: 5,
+              unitPrice: 200,
+              discount: 0,
+              accountId: 'acc-rev',
+              itcEligible: true,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/items?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'item-stock-1',
+                organizationId: orgId,
+                sku: 'SKU-STEEL',
+                name: 'Steel Plate',
+                itemType: 'STOCK',
+                baseUnitId: 'unit-pcs',
+                baseUnitCode: 'PCS',
+                purchasePrice: 120,
+                sellingPrice: 200,
+                reorderLevel: 5,
+                salesAccountId: 'acc-rev',
+                active: true,
+                version: 1,
+              },
+              {
+                id: 'item-srv-1',
+                organizationId: orgId,
+                sku: 'SRV-1',
+                name: 'Consulting',
+                itemType: 'SERVICE',
+                baseUnitId: 'unit-pcs',
+                baseUnitCode: 'PCS',
+                purchasePrice: 0,
+                sellingPrice: 500,
+                reorderLevel: 0,
+                salesAccountId: 'acc-rev',
+                active: true,
+                version: 1,
+              },
+            ],
+            page: 0,
+            size: 100,
+            totalElements: 2,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/warehouses?')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'wh-1', organizationId: orgId, code: 'WH-MAIN', name: 'Main Warehouse', default: true, active: true, version: 1 },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/units?')) {
+        return new Response(
+          JSON.stringify([{ id: 'unit-pcs', organizationId: orgId, code: 'PCS', name: 'Pieces', active: true, version: 1 }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/inventory/balances?')) {
+        return new Response(
+          JSON.stringify({
+            content: [{ id: 'bal-1', itemId: 'item-stock-1', warehouseId: 'wh-1', quantityOnHand: 12, baseUnitCode: 'PCS' }],
+            page: 0,
+            size: 1,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    // 1) New SALES_DEBIT_NOTE defaults to VALUE_ONLY, no warehouse, no stock balance request
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    fireEvent.change(screen.getByLabelText(/Document Type/i), { target: { value: 'SALES_DEBIT_NOTE' } });
+    const modeSelect = (await screen.findByLabelText('Line 1 Adjustment Mode')) as HTMLSelectElement;
+    expect(modeSelect.value).toBe('VALUE_ONLY');
+    expect(screen.queryByLabelText('Line 1 Warehouse')).not.toBeInTheDocument();
+
+    // Selecting SERVICE disables QUANTITY_ADDITION option
+    const itemSelect = screen.getByLabelText('Line 1 Item') as HTMLSelectElement;
+    await waitFor(() => expect(screen.getByText(/SKU-STEEL - Steel Plate/)).toBeInTheDocument());
+    fireEvent.change(itemSelect, { target: { value: 'item-srv-1' } });
+    expect((modeSelect.querySelector('option[value="QUANTITY_ADDITION"]') as HTMLOptionElement).disabled).toBe(true);
+    expect(fetchMock.mock.calls.some(([u]) => typeof u === 'string' && u.includes('/api/inventory/balances?'))).toBe(false);
+
+    // 2) Switch to STOCK + QUANTITY_ADDITION + original doc/line -> shows warehouse & stock
+    fireEvent.change(itemSelect, { target: { value: 'item-stock-1' } });
+    fireEvent.change(modeSelect, { target: { value: 'QUANTITY_ADDITION' } });
+    expect(screen.getByLabelText('Line 1 Warehouse')).toBeInTheDocument();
+    expect(await screen.findByText(/Available: 12 PCS/i)).toBeInTheDocument();
+
+    // Translations in hi & mr
+    await i18n.changeLanguage('hi');
+    expect(await screen.findByText('समायोजन मोड')).toBeInTheDocument();
+    await i18n.changeLanguage('mr');
+    expect(await screen.findByText('समायोजन प्रकार')).toBeInTheDocument();
+
+    // 3) Draft edit preserves QUANTITY_ADDITION
+    await i18n.changeLanguage('en');
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit$/i }));
+    expect(((await screen.findByLabelText('Line 1 Adjustment Mode')) as HTMLSelectElement).value).toBe('QUANTITY_ADDITION');
+    expect((screen.getByLabelText('Line 1 Original Line') as HTMLSelectElement).value).toBe('orig-inv-line-1');
+  });
 });

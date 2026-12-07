@@ -89,6 +89,10 @@ public class GstDocumentLine {
     @Column(name = "original_document_line_id")
     private UUID originalDocumentLineId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "debit_adjustment_mode", length = 30)
+    private GstDebitAdjustmentMode debitAdjustmentMode;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -152,6 +156,8 @@ public class GstDocumentLine {
     public void setUnitId(UUID unitId) { this.unitId = unitId; }
     public UUID getOriginalDocumentLineId() { return originalDocumentLineId; }
     public void setOriginalDocumentLineId(UUID originalDocumentLineId) { this.originalDocumentLineId = originalDocumentLineId; }
+    public GstDebitAdjustmentMode getDebitAdjustmentMode() { return debitAdjustmentMode; }
+    public void setDebitAdjustmentMode(GstDebitAdjustmentMode debitAdjustmentMode) { this.debitAdjustmentMode = debitAdjustmentMode; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

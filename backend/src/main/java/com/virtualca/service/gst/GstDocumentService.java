@@ -391,6 +391,7 @@ public class GstDocumentService {
         }
         if (inventoryIntegrationService != null) {
             inventoryIntegrationService.validateCreditNoteLinesForPosting(organizationId, doc, lines);
+            inventoryIntegrationService.validateDebitNoteLinesForPosting(organizationId, doc, lines);
         }
 
         JournalEntryRequest jeReq = buildJournalEntryForPosting(organizationId, doc, lines);
@@ -504,6 +505,7 @@ public class GstDocumentService {
                 revLine.setWarehouseId(origLine.getWarehouseId());
                 revLine.setUnitId(origLine.getUnitId());
                 revLine.setOriginalDocumentLineId(origLine.getOriginalDocumentLineId());
+                revLine.setDebitAdjustmentMode(origLine.getDebitAdjustmentMode());
                 reversal.addLine(revLine);
             }
         }
@@ -944,6 +946,7 @@ public class GstDocumentService {
         r.setWarehouseId(l.getWarehouseId());
         r.setUnitId(l.getUnitId());
         r.setOriginalDocumentLineId(l.getOriginalDocumentLineId());
+        r.setDebitAdjustmentMode(l.getDebitAdjustmentMode());
         return r;
     }
 

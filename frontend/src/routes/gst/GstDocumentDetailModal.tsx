@@ -120,8 +120,9 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
                 <td>{line.lineNumber}</td>
                 <td>
                   {line.description}
-                  {(line.itemSku || line.warehouseCode || line.unitCode || line.originalDocumentLineId) && (
+                  {(line.itemSku || line.warehouseCode || line.unitCode || line.originalDocumentLineId || line.debitAdjustmentMode) && (
                     <div style={{ fontSize: '0.82em', color: '#64748b', marginTop: '2px' }}>
+                      {line.debitAdjustmentMode ? `${t(line.debitAdjustmentMode === 'QUANTITY_ADDITION' ? 'gstDocs.modeQuantityAddition' : 'gstDocs.modeValueOnly', line.debitAdjustmentMode)} • ` : ''}
                       {line.itemSku ? `${line.itemSku}${line.itemName ? ` (${line.itemName})` : ''}` : ''}
                       {line.warehouseCode ? ` • ${t('gstDocs.warehouse', 'Warehouse')}: ${line.warehouseCode}` : ''}
                       {line.unitCode ? ` • ${t('gstDocs.unit', 'Unit')}: ${line.unitCode}` : ''}

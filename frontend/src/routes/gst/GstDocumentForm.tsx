@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChartOfAccount, Customer, Supplier } from '../../types/accounting';
 import {
   GstCalculationResponse,
+  GstDebitAdjustmentMode,
   GstDocumentLineRequest,
   GstDocumentRequest,
   GstDocumentResponse,
@@ -160,6 +161,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
         warehouseId: l.warehouseId || null,
         unitId: l.unitId || null,
         originalDocumentLineId: l.originalDocumentLineId || null,
+        debitAdjustmentMode: l.debitAdjustmentMode || null,
       }));
     }
     return [createEmptyLine(accounts[0]?.id || '')];
@@ -206,7 +208,9 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
 
   const isNoteType = isCreditOrDebitNote(documentType);
   const isCreditNote = documentType === 'PURCHASE_CREDIT_NOTE' || documentType === 'SALES_CREDIT_NOTE';
+  const isDebitNote = documentType === 'PURCHASE_DEBIT_NOTE' || documentType === 'SALES_DEBIT_NOTE';
   const isBillOrInvoice = documentType === 'PURCHASE_BILL' || documentType === 'SALES_INVOICE';
+  const showInventorySelectors = isBillOrInvoice || isDebitNote;
 
   const activeWarehouses = useMemo(
     () => inventoryWarehouses.filter((w) => w.active),
@@ -241,7 +245,8 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   }, [initialDocument]);
 
   useEffect(() => {
-    if (!isBillOrInvoice || !onSearchInventoryItems) return;
+    if (!isBillOrInvoice && !isDebitNote) return;
+    if (!onSearchInventoryItems) return;
     const trimmed = itemSearch.trim();
     if (!trimmed) {
       setSearchedItems(null);
@@ -265,11 +270,12 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isBillOrInvoice, itemSearch, onSearchInventoryItems]);
+  }, [isBillOrInvoice, isDebitNote, itemSearch, onSearchInventoryItems]);
 
   useEffect(() => {
-    if (documentType !== 'SALES_INVOICE' || !onFetchStockBalance) return;
+    if ((documentType !== 'SALES_INVOICE' && documentType !== 'SALES_DEBIT_NOTE') || !onFetchStockBalance) return;
     for (const l of lines) {
+      if (documentType === 'SALES_DEBIT_NOTE' && (l.debitAdjustmentMode || 'VALUE_ONLY') !== 'QUANTITY_ADDITION') continue;
       if (!l.itemId || !l.warehouseId) continue;
       const item =
         availableInventoryItems.find((i) => i.id === l.itemId) ||
@@ -295,7 +301,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   }, [documentType, lines, availableInventoryItems, inventoryItems, stockBalances, onFetchStockBalance]);
 
   useEffect(() => {
-    if (!isCreditNote || !originalDocumentId || !onFetchReturnableLines) {
+    if ((!isCreditNote && !isDebitNote) || !originalDocumentId || !onFetchReturnableLines) {
       setReturnableLines([]);
       setReturnableError(null);
       setReturnableLoading(false);
@@ -304,7 +310,8 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     let cancelled = false;
     setReturnableLoading(true);
     setReturnableError(null);
-    onFetchReturnableLines(originalDocumentId, initialDocument?.id)
+    const exclId = isCreditNote ? initialDocument?.id : undefined;
+    onFetchReturnableLines(originalDocumentId, exclId)
       .then((res) => {
         if (cancelled) return;
         setReturnableLines(Array.isArray(res) ? res : []);
@@ -324,7 +331,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isCreditNote, originalDocumentId, initialDocument?.id, onFetchReturnableLines, t]);
+  }, [isCreditNote, isDebitNote, originalDocumentId, initialDocument?.id, onFetchReturnableLines, t]);
 
   useEffect(() => {
     if (!isNoteType) {
@@ -446,7 +453,12 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
 
   const handleItemSelect = (idx: number, selectedItemId: string) => {
     if (!selectedItemId) {
-      updateLine(idx, { itemId: null, warehouseId: null, unitId: null });
+      updateLine(idx, {
+        itemId: null,
+        warehouseId: null,
+        unitId: null,
+        ...(isDebitNote ? { debitAdjustmentMode: 'VALUE_ONLY' as GstDebitAdjustmentMode } : {}),
+      });
       return;
     }
     const item =
@@ -456,13 +468,24 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
 
     const currentLine = lines[idx];
     const isStock = item.itemType === 'STOCK';
+    const nextDebitMode: GstDebitAdjustmentMode | null = isDebitNote
+      ? isStock && currentLine.debitAdjustmentMode === 'QUANTITY_ADDITION'
+        ? 'QUANTITY_ADDITION'
+        : 'VALUE_ONLY'
+      : null;
+    const isPurchaseSide = documentType === 'PURCHASE_BILL' || documentType === 'PURCHASE_DEBIT_NOTE';
 
     let candidateAccountId: string | null | undefined = null;
     if (documentType === 'PURCHASE_BILL') {
       candidateAccountId = isStock
         ? item.inventoryAccountId || inventorySettings?.defaultInventoryAccountId
         : item.purchaseAccountId;
-    } else if (documentType === 'SALES_INVOICE') {
+    } else if (documentType === 'PURCHASE_DEBIT_NOTE') {
+      candidateAccountId =
+        isStock && nextDebitMode === 'QUANTITY_ADDITION'
+          ? item.inventoryAccountId || inventorySettings?.defaultInventoryAccountId
+          : item.purchaseAccountId;
+    } else if (documentType === 'SALES_INVOICE' || documentType === 'SALES_DEBIT_NOTE') {
       candidateAccountId = item.salesAccountId;
     }
     const validAccountId =
@@ -475,18 +498,82 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
         ? item.defaultTaxRateId
         : currentLine.taxRateId;
 
-    const defaultPrice =
-      documentType === 'PURCHASE_BILL' ? item.purchasePrice : item.sellingPrice;
+    const defaultPrice = isPurchaseSide ? item.purchasePrice : item.sellingPrice;
+
+    const needsWarehouse = isStock && (!isDebitNote || nextDebitMode === 'QUANTITY_ADDITION');
 
     updateLine(idx, {
       itemId: item.id,
-      warehouseId: isStock ? defaultWarehouseId || null : null,
+      warehouseId: needsWarehouse ? defaultWarehouseId || null : null,
       unitId: item.baseUnitId,
+      debitAdjustmentMode: nextDebitMode,
       description: item.description || item.name,
       hsnSacCode: item.hsnSacCode || currentLine.hsnSacCode || '',
       taxRateId: validTaxRateId ?? null,
       unitPrice: Number(defaultPrice ?? currentLine.unitPrice),
       accountId: validAccountId,
+    });
+  };
+
+  const handleDebitModeChange = (idx: number, nextMode: GstDebitAdjustmentMode) => {
+    const currentLine = lines[idx];
+    const item = currentLine.itemId
+      ? availableInventoryItems.find((i) => i.id === currentLine.itemId) ||
+        inventoryItems.find((i) => i.id === currentLine.itemId)
+      : undefined;
+    const isStock = item?.itemType === 'STOCK';
+
+    if (nextMode === 'VALUE_ONLY') {
+      let nextAccId = currentLine.accountId;
+      if (
+        documentType === 'PURCHASE_DEBIT_NOTE' &&
+        isStock &&
+        item?.purchaseAccountId &&
+        activeAccounts.some((a) => a.id === item.purchaseAccountId)
+      ) {
+        nextAccId = item.purchaseAccountId;
+      }
+      updateLine(idx, {
+        debitAdjustmentMode: 'VALUE_ONLY',
+        warehouseId: null,
+        accountId: nextAccId,
+      });
+    } else {
+      let nextAccId = currentLine.accountId;
+      if (documentType === 'PURCHASE_DEBIT_NOTE' && isStock) {
+        const invAcc = item?.inventoryAccountId || inventorySettings?.defaultInventoryAccountId;
+        if (invAcc && activeAccounts.some((a) => a.id === invAcc)) {
+          nextAccId = invAcc;
+        }
+      }
+      updateLine(idx, {
+        debitAdjustmentMode: 'QUANTITY_ADDITION',
+        warehouseId: currentLine.warehouseId || defaultWarehouseId || null,
+        accountId: nextAccId,
+      });
+    }
+  };
+
+  const handleDebitOrigLineSelect = (idx: number, origLineId: string) => {
+    if (!origLineId) {
+      updateLine(idx, { originalDocumentLineId: null });
+      return;
+    }
+    const rl = returnableLines.find((r) => r.originalDocumentLineId === origLineId);
+    if (!rl) {
+      updateLine(idx, { originalDocumentLineId: origLineId });
+      return;
+    }
+    updateLine(idx, {
+      originalDocumentLineId: rl.originalDocumentLineId,
+      itemId: rl.itemId || lines[idx].itemId || null,
+      warehouseId: rl.warehouseId || lines[idx].warehouseId || defaultWarehouseId || null,
+      unitId: rl.unitId || lines[idx].unitId || null,
+      description: lines[idx].description || rl.description,
+      hsnSacCode: lines[idx].hsnSacCode || rl.hsnSacCode || '',
+      taxRateId: rl.taxRateId || lines[idx].taxRateId || null,
+      unitPrice: Number(rl.unitPrice ?? lines[idx].unitPrice),
+      accountId: rl.accountId || lines[idx].accountId,
     });
   };
 
@@ -561,6 +648,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       warehouseId: l.warehouseId || null,
       unitId: l.unitId || null,
       originalDocumentLineId: l.originalDocumentLineId || null,
+      debitAdjustmentMode: isDebitNote ? l.debitAdjustmentMode || 'VALUE_ONLY' : null,
     })),
   });
 
@@ -579,6 +667,21 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           availableInventoryItems.find((item) => item.id === l.itemId) ||
           inventoryItems.find((item) => item.id === l.itemId);
         if (it?.itemType === 'STOCK' && !l.warehouseId) {
+          return t('gstDocs.warehouseRequiredForStock', `Line ${i + 1}: warehouse is required for stock items.`);
+        }
+      }
+      if (isDebitNote && (l.debitAdjustmentMode || 'VALUE_ONLY') === 'QUANTITY_ADDITION') {
+        const it = l.itemId
+          ? availableInventoryItems.find((item) => item.id === l.itemId) ||
+            inventoryItems.find((item) => item.id === l.itemId)
+          : undefined;
+        if (it && it.itemType !== 'STOCK') {
+          return t('gstDocs.qtyAdditionStockOnly', `Line ${i + 1}: additional stock quantity is only supported for STOCK items.`);
+        }
+        if (!originalDocumentId || !l.originalDocumentLineId) {
+          return t('gstDocs.origLineRequiredForQty', `Line ${i + 1}: original document and line are required for additional stock quantity.`);
+        }
+        if (!l.warehouseId) {
           return t('gstDocs.warehouseRequiredForStock', `Line ${i + 1}: warehouse is required for stock items.`);
         }
       }
@@ -882,7 +985,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px', flexWrap: 'wrap', gap: '8px' }}>
           <h4 style={{ margin: 0 }}>{t('gstDocs.lines', 'Line Items')}</h4>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {isBillOrInvoice && (inventoryItemsTotalPages > 1 || Boolean(onSearchInventoryItems)) && (inventoryItems.length > 0 || inventoryItemsTotalPages > 1) && (
+            {showInventorySelectors && (inventoryItemsTotalPages > 1 || Boolean(onSearchInventoryItems)) && (inventoryItems.length > 0 || inventoryItemsTotalPages > 1) && (
               <input
                 type="search"
                 aria-label={t('gstDocs.searchItemPlaceholder', 'Search inventory items...')}
@@ -905,7 +1008,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           </div>
         </div>
 
-        {isBillOrInvoice && inventoryError && (
+        {showInventorySelectors && inventoryError && (
           <div className="message error" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span>{inventoryError}</span>
             {onRetryInventoryMasters && (
@@ -920,9 +1023,11 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           <table className="data-table">
             <thead>
               <tr>
-                {isBillOrInvoice && <th>{t('gstDocs.item', 'Item')}</th>}
-                {isBillOrInvoice && <th>{t('gstDocs.warehouse', 'Warehouse')}</th>}
-                {isBillOrInvoice && <th>{t('gstDocs.unit', 'Unit')}</th>}
+                {isDebitNote && <th>{t('gstDocs.adjustmentMode', 'Adjustment Mode')}</th>}
+                {showInventorySelectors && <th>{t('gstDocs.item', 'Item')}</th>}
+                {isDebitNote && <th>{t('gstDocs.originalLine', 'Original Line')}</th>}
+                {showInventorySelectors && <th>{t('gstDocs.warehouse', 'Warehouse')}</th>}
+                {showInventorySelectors && <th>{t('gstDocs.unit', 'Unit')}</th>}
                 <th>{t('gstDocs.hsnSac', 'HSN / SAC')}</th>
                 <th>{t('gstDocs.description', 'Description')} *</th>
                 <th>{t('gstDocs.qty', 'Qty')} *</th>
@@ -947,16 +1052,35 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                     inventoryItems.find((i) => i.id === line.itemId)
                   : undefined;
                 const isStockItem = selectedItem?.itemType === 'STOCK';
+                const debitMode: GstDebitAdjustmentMode = line.debitAdjustmentMode || 'VALUE_ONLY';
+                const isDebitQtyAdd = isDebitNote && debitMode === 'QUANTITY_ADDITION';
+                const showLineWarehouse = isStockItem && (isBillOrInvoice || isDebitQtyAdd);
+                const showLineStock =
+                  isStockItem &&
+                  Boolean(line.itemId && line.warehouseId) &&
+                  (documentType === 'SALES_INVOICE' || (documentType === 'SALES_DEBIT_NOTE' && isDebitQtyAdd));
                 const supportedUnits = getSupportedUnitsForItem(selectedItem);
-                const balKey =
-                  documentType === 'SALES_INVOICE' && isStockItem && line.itemId && line.warehouseId
-                    ? `${line.itemId}:${line.warehouseId}`
-                    : '';
+                const balKey = showLineStock ? `${line.itemId}:${line.warehouseId}` : '';
                 const stockEntry = balKey ? stockBalances[balKey] : undefined;
                 const savedMeta = line.itemId ? initialLineMetaByItemId[line.itemId] : undefined;
+                const stockOrigLines = returnableLines.filter((rl) => rl.itemType === 'STOCK');
                 return (
                 <tr key={idx}>
-                  {isBillOrInvoice && (
+                  {isDebitNote && (
+                    <td>
+                      <select
+                        aria-label={`Line ${idx + 1} Adjustment Mode`}
+                        value={debitMode}
+                        onChange={(e) => handleDebitModeChange(idx, e.target.value as GstDebitAdjustmentMode)}
+                      >
+                        <option value="VALUE_ONLY">{t('gstDocs.modeValueOnly', 'Value-Only Adjustment')}</option>
+                        <option value="QUANTITY_ADDITION" disabled={Boolean(line.itemId && !isStockItem)}>
+                          {t('gstDocs.modeQuantityAddition', 'Additional Stock Quantity')}
+                        </option>
+                      </select>
+                    </td>
+                  )}
+                  {showInventorySelectors && (
                     <td>
                       <select
                         aria-label={`Line ${idx + 1} Item`}
@@ -975,7 +1099,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                           </option>
                         ))}
                       </select>
-                      {documentType === 'SALES_INVOICE' && isStockItem && line.warehouseId && (
+                      {showLineStock && (
                         <small style={{ display: 'block', marginTop: '2px', color: stockEntry?.error ? '#b91c1c' : '#9a3412' }}>
                           {stockEntry?.loading
                             ? t('gstDocs.checkingStock', 'Checking stock...')
@@ -988,9 +1112,29 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       )}
                     </td>
                   )}
-                  {isBillOrInvoice && (
+                  {isDebitNote && (
                     <td>
-                      {isStockItem ? (
+                      {isDebitQtyAdd ? (
+                        <select
+                          aria-label={`Line ${idx + 1} Original Line`}
+                          value={line.originalDocumentLineId || ''}
+                          onChange={(e) => handleDebitOrigLineSelect(idx, e.target.value)}
+                        >
+                          <option value="">{t('gstDocs.selectOriginalLineOption', 'Select Original Line')}</option>
+                          {stockOrigLines.map((rl) => (
+                            <option key={rl.originalDocumentLineId} value={rl.originalDocumentLineId}>
+                              #{rl.lineNumber} — {rl.itemSku || rl.description} ({rl.warehouseCode || '—'})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </td>
+                  )}
+                  {showInventorySelectors && (
+                    <td>
+                      {showLineWarehouse ? (
                         <select
                           aria-label={`Line ${idx + 1} Warehouse`}
                           value={line.warehouseId || ''}
@@ -1013,7 +1157,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       )}
                     </td>
                   )}
-                  {isBillOrInvoice && (
+                  {showInventorySelectors && (
                     <td>
                       {selectedItem ? (
                         <select

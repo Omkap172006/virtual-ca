@@ -116,6 +116,7 @@ export type GstDocumentType =
 export type GstPartyType = 'CUSTOMER' | 'SUPPLIER';
 export type GstSupplyType = 'INTRA_STATE' | 'INTER_STATE';
 export type GstDocumentStatus = 'DRAFT' | 'APPROVED' | 'POSTED' | 'CANCELLED' | 'REVERSED';
+export type GstDebitAdjustmentMode = 'VALUE_ONLY' | 'QUANTITY_ADDITION';
 
 export interface GstDocumentLineRequest {
   description: string;
@@ -133,6 +134,7 @@ export interface GstDocumentLineRequest {
   warehouseId?: string | null;
   unitId?: string | null;
   originalDocumentLineId?: string | null;
+  debitAdjustmentMode?: GstDebitAdjustmentMode | null;
 }
 
 export interface GstDocumentRequest {
@@ -177,6 +179,7 @@ export interface GstDocumentLineResponse {
   unitId?: string | null;
   unitCode?: string | null;
   originalDocumentLineId?: string | null;
+  debitAdjustmentMode?: GstDebitAdjustmentMode | null;
 }
 
 export interface GstDocumentResponse {

@@ -10,6 +10,7 @@ import com.virtualca.dto.gst.GstReturnableLineResponse;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.AccountType;
 import com.virtualca.model.accounting.ChartOfAccount;
+import com.virtualca.model.gst.GstDebitAdjustmentMode;
 import com.virtualca.model.gst.GstDocument;
 import com.virtualca.model.gst.GstDocumentLine;
 import com.virtualca.model.gst.GstDocumentStatus;
@@ -98,13 +99,22 @@ public class GstInventoryIntegrationService {
         }
         boolean isCreditNote = docType == GstDocumentType.PURCHASE_CREDIT_NOTE
                 || docType == GstDocumentType.SALES_CREDIT_NOTE;
+        boolean isDebitNote = docType == GstDocumentType.PURCHASE_DEBIT_NOTE
+                || docType == GstDocumentType.SALES_DEBIT_NOTE;
         Map<UUID, BigDecimal> pendingReturnQtyByOrigLine = new HashMap<>();
 
         for (int i = 0; i < lineReqs.size(); i++) {
             GstDocumentLineRequest req = lineReqs.get(i);
             GstDocumentLine line = docLines.get(i);
+            GstDebitAdjustmentMode debitMode = isDebitNote
+                    ? (req.getDebitAdjustmentMode() != null ? req.getDebitAdjustmentMode() : GstDebitAdjustmentMode.VALUE_ONLY)
+                    : null;
+            line.setDebitAdjustmentMode(debitMode);
 
             if (req.getItemId() == null) {
+                if (isDebitNote && debitMode == GstDebitAdjustmentMode.QUANTITY_ADDITION) {
+                    throw new IllegalArgumentException("Manual lines cannot use QUANTITY_ADDITION");
+                }
                 if (req.getWarehouseId() != null || req.getUnitId() != null) {
                     throw new IllegalArgumentException("warehouseId and unitId can only be specified when itemId is provided");
                 }
@@ -123,6 +133,10 @@ public class GstInventoryIntegrationService {
 
             if (item.getItemType() == InventoryItemType.SERVICE
                     || item.getItemType() == InventoryItemType.NON_STOCK) {
+                if (isDebitNote && debitMode == GstDebitAdjustmentMode.QUANTITY_ADDITION) {
+                    throw new IllegalArgumentException(
+                            item.getItemType() + " items cannot use QUANTITY_ADDITION");
+                }
                 if (req.getWarehouseId() != null) {
                     throw new IllegalArgumentException(
                             "Warehouse cannot be specified for " + item.getItemType() + " item " + item.getSku());
@@ -137,7 +151,24 @@ public class GstInventoryIntegrationService {
                 continue;
             }
 
-            // STOCK item validation & resolution
+            // STOCK item
+            if (isDebitNote && debitMode == GstDebitAdjustmentMode.VALUE_ONLY) {
+                if (req.getWarehouseId() != null) {
+                    throw new IllegalArgumentException(
+                            "Warehouse cannot be specified for VALUE_ONLY debit note line");
+                }
+                validateValueOnlyDebitNoteAccount(organizationId, docType, line.getAccountId(), item.getSku());
+                if (req.getUnitId() != null) {
+                    validateActiveUnit(organizationId, req.getUnitId());
+                    line.setUnitId(req.getUnitId());
+                } else {
+                    line.setUnitId(item.getBaseUnitId());
+                }
+                line.setOriginalDocumentLineId(req.getOriginalDocumentLineId());
+                continue;
+            }
+
+            // STOCK item inventory-linked validation & resolution
             validateStockLineAccount(organizationId, docType, line.getAccountId(), item.getSku());
 
             UUID resolvedWarehouseId = resolveWarehouseId(organizationId, req.getWarehouseId());
@@ -154,7 +185,37 @@ public class GstInventoryIntegrationService {
                 validateStockCreditNoteLine(
                         organizationId, docType, originalDocumentId, currentDocumentId,
                         item, line, currentBaseQty, pendingReturnQtyByOrigLine);
+            } else if (isDebitNote) {
+                line.setOriginalDocumentLineId(req.getOriginalDocumentLineId());
+                validateStockDebitNoteQuantityLine(organizationId, docType, originalDocumentId, item, line);
             }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public void validateDebitNoteLinesForPosting(UUID organizationId,
+                                                 GstDocument doc,
+                                                 List<GstDocumentLine> lines) {
+        if (doc.getDocumentType() != GstDocumentType.PURCHASE_DEBIT_NOTE
+                && doc.getDocumentType() != GstDocumentType.SALES_DEBIT_NOTE) {
+            return;
+        }
+        for (GstDocumentLine line : lines) {
+            GstDebitAdjustmentMode mode = line.getDebitAdjustmentMode() != null
+                    ? line.getDebitAdjustmentMode()
+                    : GstDebitAdjustmentMode.VALUE_ONLY;
+            if (mode == GstDebitAdjustmentMode.VALUE_ONLY) {
+                continue;
+            }
+            if (line.getItemId() == null) {
+                throw new IllegalArgumentException("Manual lines cannot use QUANTITY_ADDITION");
+            }
+            InventoryItem item = itemRepository.findByIdAndOrganizationId(line.getItemId(), organizationId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Inventory item not found in organization"));
+            if (item.getItemType() != InventoryItemType.STOCK) {
+                throw new IllegalArgumentException(item.getItemType() + " items cannot use QUANTITY_ADDITION");
+            }
+            validateStockDebitNoteQuantityLine(organizationId, doc.getDocumentType(), doc.getOriginalDocumentId(), item, line);
         }
     }
 
@@ -191,14 +252,21 @@ public class GstInventoryIntegrationService {
         if (docType != GstDocumentType.PURCHASE_BILL
                 && docType != GstDocumentType.SALES_INVOICE
                 && docType != GstDocumentType.PURCHASE_CREDIT_NOTE
-                && docType != GstDocumentType.SALES_CREDIT_NOTE) {
+                && docType != GstDocumentType.SALES_CREDIT_NOTE
+                && docType != GstDocumentType.PURCHASE_DEBIT_NOTE
+                && docType != GstDocumentType.SALES_DEBIT_NOTE) {
             return new PostingResult(null, null);
         }
 
+        boolean isDebitNote = docType == GstDocumentType.PURCHASE_DEBIT_NOTE
+                || docType == GstDocumentType.SALES_DEBIT_NOTE;
         List<GstDocumentLine> stockLines = new ArrayList<>();
         Map<UUID, InventoryItem> stockItems = new HashMap<>();
         for (GstDocumentLine line : lines) {
             if (line.getItemId() == null) continue;
+            if (isDebitNote && line.getDebitAdjustmentMode() != GstDebitAdjustmentMode.QUANTITY_ADDITION) {
+                continue;
+            }
             InventoryItem item = itemRepository.findByIdAndOrganizationId(line.getItemId(), organizationId)
                     .orElseThrow(() -> new ResourceNotFoundException("Inventory item not found in organization"));
             if (item.getItemType() == InventoryItemType.STOCK) {
@@ -214,7 +282,7 @@ public class GstInventoryIntegrationService {
             return new PostingResult(null, null);
         }
 
-        if (docType == GstDocumentType.PURCHASE_BILL) {
+        if (docType == GstDocumentType.PURCHASE_BILL || docType == GstDocumentType.PURCHASE_DEBIT_NOTE) {
             List<InventoryMovementService.GstReceiptLineInput> inputs = new ArrayList<>();
             for (GstDocumentLine l : stockLines) {
                 inputs.add(new InventoryMovementService.GstReceiptLineInput(
@@ -227,7 +295,7 @@ public class GstInventoryIntegrationService {
             return new PostingResult(mov.getId(), null);
         }
 
-        if (docType == GstDocumentType.SALES_INVOICE) {
+        if (docType == GstDocumentType.SALES_INVOICE || docType == GstDocumentType.SALES_DEBIT_NOTE) {
             List<InventoryMovementService.GstIssueLineInput> inputs = new ArrayList<>();
             for (GstDocumentLine l : stockLines) {
                 inputs.add(new InventoryMovementService.GstIssueLineInput(
@@ -296,7 +364,9 @@ public class GstInventoryIntegrationService {
         if (t != GstDocumentType.PURCHASE_BILL
                 && t != GstDocumentType.SALES_INVOICE
                 && t != GstDocumentType.PURCHASE_CREDIT_NOTE
-                && t != GstDocumentType.SALES_CREDIT_NOTE) {
+                && t != GstDocumentType.SALES_CREDIT_NOTE
+                && t != GstDocumentType.PURCHASE_DEBIT_NOTE
+                && t != GstDocumentType.SALES_DEBIT_NOTE) {
             return;
         }
         Optional<InventoryStockMovement> linked = movementRepository
@@ -703,11 +773,60 @@ public class GstInventoryIntegrationService {
                         "Purchase stock line for item " + sku + " must use an ASSET (Inventory) account");
             }
         } else if (docType == GstDocumentType.SALES_INVOICE
-                || docType == GstDocumentType.SALES_CREDIT_NOTE) {
+                || docType == GstDocumentType.SALES_CREDIT_NOTE
+                || docType == GstDocumentType.SALES_DEBIT_NOTE) {
             if (account.getAccountType() != AccountType.REVENUE) {
                 throw new IllegalArgumentException(
                         "Sales stock line for item " + sku + " must use a REVENUE account");
             }
+        }
+    }
+
+    private void validateValueOnlyDebitNoteAccount(UUID organizationId, GstDocumentType docType, UUID accountId, String sku) {
+        if (accountId == null) {
+            return;
+        }
+        ChartOfAccount account = accountRepository.findById(accountId)
+                .filter(a -> organizationId.equals(a.getOrganizationId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Ledger account not found"));
+        if (docType == GstDocumentType.PURCHASE_DEBIT_NOTE) {
+            if (account.getAccountType() != AccountType.EXPENSE) {
+                throw new IllegalArgumentException(
+                        "VALUE_ONLY Purchase Debit Note for item " + sku + " must use an EXPENSE / variance account");
+            }
+        } else if (docType == GstDocumentType.SALES_DEBIT_NOTE) {
+            if (account.getAccountType() != AccountType.REVENUE) {
+                throw new IllegalArgumentException(
+                        "VALUE_ONLY Sales Debit Note for item " + sku + " must use a REVENUE account");
+            }
+        }
+    }
+
+    private void validateStockDebitNoteQuantityLine(UUID organizationId,
+                                                    GstDocumentType docType,
+                                                    UUID originalDocumentId,
+                                                    InventoryItem item,
+                                                    GstDocumentLine line) {
+        if (originalDocumentId == null || line.getOriginalDocumentLineId() == null) {
+            throw new IllegalArgumentException(
+                    "Original document and original document line are required for QUANTITY_ADDITION debit note lines");
+        }
+        GstDocument origDoc = documentRepository.findByIdAndOrganizationId(originalDocumentId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Original GST document does not belong to this organization"));
+        GstDocumentType expectedOrigType = docType == GstDocumentType.PURCHASE_DEBIT_NOTE
+                ? GstDocumentType.PURCHASE_BILL
+                : GstDocumentType.SALES_INVOICE;
+        if (origDoc.getDocumentType() != expectedOrigType) {
+            throw new IllegalArgumentException(docType + " must reference a " + expectedOrigType);
+        }
+        if (origDoc.getStatus() != GstDocumentStatus.POSTED) {
+            throw new IllegalStateException("Original GST document must be POSTED");
+        }
+        GstDocumentLine origLine = documentLineRepository
+                .findByIdAndDocumentId(line.getOriginalDocumentLineId(), originalDocumentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Original GST document line not found"));
+        if (!item.getId().equals(origLine.getItemId())) {
+            throw new IllegalArgumentException("Debit note line item does not match original document line item");
         }
     }
 
