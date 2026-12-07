@@ -233,7 +233,8 @@ public class GstDocumentService {
         applyCalculatedTotalsAndLines(doc, calc);
         if (inventoryIntegrationService != null) {
             inventoryIntegrationService.validateAndPrepareLines(
-                    organizationId, request.getDocumentType(), request.getLines(), doc.getLines());
+                    organizationId, request.getDocumentType(), request.getOriginalDocumentId(), null,
+                    request.getLines(), doc.getLines());
         }
         GstDocument saved = documentRepository.save(doc);
 
@@ -283,7 +284,8 @@ public class GstDocumentService {
         applyCalculatedTotalsAndLines(doc, calc);
         if (inventoryIntegrationService != null) {
             inventoryIntegrationService.validateAndPrepareLines(
-                    organizationId, request.getDocumentType(), request.getLines(), doc.getLines());
+                    organizationId, request.getDocumentType(), request.getOriginalDocumentId(), doc.getId(),
+                    request.getLines(), doc.getLines());
         }
         GstDocument saved = documentRepository.save(doc);
 
@@ -346,6 +348,9 @@ public class GstDocumentService {
         }
         if (lines == null || lines.isEmpty()) {
             throw new IllegalStateException("GST document has no line items to post");
+        }
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.validateCreditNoteLinesForPosting(organizationId, doc, lines);
         }
 
         JournalEntryRequest jeReq = buildJournalEntryForPosting(organizationId, doc, lines);
@@ -458,18 +463,19 @@ public class GstDocumentService {
                 revLine.setItemId(origLine.getItemId());
                 revLine.setWarehouseId(origLine.getWarehouseId());
                 revLine.setUnitId(origLine.getUnitId());
+                revLine.setOriginalDocumentLineId(origLine.getOriginalDocumentLineId());
                 reversal.addLine(revLine);
             }
+        }
+
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.handleDocumentReversed(organizationId, original, reason, actorUserId, actorEmail);
         }
 
         GstDocument savedReversal = documentRepository.save(reversal);
         original.setStatus(GstDocumentStatus.REVERSED);
         original.setReversedByDocumentId(savedReversal.getId());
         documentRepository.save(original);
-
-        if (inventoryIntegrationService != null) {
-            inventoryIntegrationService.handleDocumentReversed(organizationId, original, reason, actorUserId, actorEmail);
-        }
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_REVERSED",
                 "Reversed " + original.getDocumentType() + " " + original.getDocumentNumber() + " -> " + revNumber);
@@ -736,6 +742,14 @@ public class GstDocumentService {
         if (!partyId.equals(orig.getPartyId())) {
             throw new IllegalArgumentException("Credit/Debit note party must match the original document party");
         }
+        GstDocumentType expectedOrigType = switch (docType) {
+            case SALES_CREDIT_NOTE, SALES_DEBIT_NOTE -> GstDocumentType.SALES_INVOICE;
+            case PURCHASE_CREDIT_NOTE, PURCHASE_DEBIT_NOTE -> GstDocumentType.PURCHASE_BILL;
+            default -> null;
+        };
+        if (expectedOrigType != null && orig.getDocumentType() != null && orig.getDocumentType() != expectedOrigType) {
+            throw new IllegalArgumentException(docType + " must reference a " + expectedOrigType);
+        }
         boolean isCreditNote = docType == GstDocumentType.SALES_CREDIT_NOTE || docType == GstDocumentType.PURCHASE_CREDIT_NOTE;
         if (isCreditNote) {
             BigDecimal existingCreditTotal = documentRepository.sumActiveCreditNotesForOriginalDocument(
@@ -889,6 +903,7 @@ public class GstDocumentService {
         r.setItemId(l.getItemId());
         r.setWarehouseId(l.getWarehouseId());
         r.setUnitId(l.getUnitId());
+        r.setOriginalDocumentLineId(l.getOriginalDocumentLineId());
         return r;
     }
 

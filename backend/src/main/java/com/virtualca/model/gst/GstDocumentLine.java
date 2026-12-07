@@ -86,6 +86,9 @@ public class GstDocumentLine {
     @Column(name = "unit_id")
     private UUID unitId;
 
+    @Column(name = "original_document_line_id")
+    private UUID originalDocumentLineId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -147,6 +150,8 @@ public class GstDocumentLine {
     public void setWarehouseId(UUID warehouseId) { this.warehouseId = warehouseId; }
     public UUID getUnitId() { return unitId; }
     public void setUnitId(UUID unitId) { this.unitId = unitId; }
+    public UUID getOriginalDocumentLineId() { return originalDocumentLineId; }
+    public void setOriginalDocumentLineId(UUID originalDocumentLineId) { this.originalDocumentLineId = originalDocumentLineId; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

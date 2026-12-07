@@ -33,6 +33,7 @@ public class GstDocumentLineResponse {
     private String warehouseCode;
     private UUID unitId;
     private String unitCode;
+    private UUID originalDocumentLineId;
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
@@ -88,4 +89,6 @@ public class GstDocumentLineResponse {
     public void setUnitId(UUID unitId) { this.unitId = unitId; }
     public String getUnitCode() { return unitCode; }
     public void setUnitCode(String unitCode) { this.unitCode = unitCode; }
+    public UUID getOriginalDocumentLineId() { return originalDocumentLineId; }
+    public void setOriginalDocumentLineId(UUID originalDocumentLineId) { this.originalDocumentLineId = originalDocumentLineId; }
 }

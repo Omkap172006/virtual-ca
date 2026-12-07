@@ -45,6 +45,7 @@ public class GstDocumentLineRequest {
     private UUID itemId;
     private UUID warehouseId;
     private UUID unitId;
+    private UUID originalDocumentLineId;
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
@@ -74,4 +75,6 @@ public class GstDocumentLineRequest {
     public void setWarehouseId(UUID warehouseId) { this.warehouseId = warehouseId; }
     public UUID getUnitId() { return unitId; }
     public void setUnitId(UUID unitId) { this.unitId = unitId; }
+    public UUID getOriginalDocumentLineId() { return originalDocumentLineId; }
+    public void setOriginalDocumentLineId(UUID originalDocumentLineId) { this.originalDocumentLineId = originalDocumentLineId; }
 }

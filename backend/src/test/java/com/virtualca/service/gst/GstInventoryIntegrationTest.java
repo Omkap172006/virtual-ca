@@ -136,7 +136,8 @@ class GstInventoryIntegrationTest {
                 periodService, accountingEngine, auditLogService);
 
         GstInventoryIntegrationService integrationService = new GstInventoryIntegrationService(
-                itemRepo, whRepo, unitRepo, convRepo, movRepo, accountRepo, movementService, accountingEngine);
+                itemRepo, whRepo, unitRepo, convRepo, movRepo, movLineRepo, docRepo, lineRepo,
+                accountRepo, movementService, accountingEngine);
 
         GstCalculationService calcService = new GstCalculationService(taxRateRepo);
 
