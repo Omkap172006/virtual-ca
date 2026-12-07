@@ -54,6 +54,36 @@ describe('Inventory Foundation UI', () => {
         }
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
       }
+      if (url.includes('/api/accounting/accounts')) {
+        return Promise.resolve(new Response(JSON.stringify([
+          { id: 'acc-inv', accountCode: '1060', accountName: 'Inventory', accountType: 'ASSET', isActive: true },
+          { id: 'acc-eq', accountCode: '3010', accountName: "Owner's Capital", accountType: 'EQUITY', isActive: true },
+        ]), { status: 200 }));
+      }
+      if (url.includes('/api/inventory/warehouses')) {
+        if (method === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 'wh-1', organizationId: 'org-1', code: 'WH-MAIN', name: 'Main Warehouse', default: true, active: true, version: 0 }), { status: 201 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify([
+          { id: 'wh-1', organizationId: 'org-1', code: 'WH-MAIN', name: 'Main Warehouse', default: true, active: true, version: 0 },
+        ]), { status: 200 }));
+      }
+      if (url.includes('/api/inventory/opening-stock')) {
+        if (method === 'POST' && url.includes('/post')) {
+          return Promise.resolve(new Response(JSON.stringify({ id: 'os-1', referenceNumber: 'OS-001', itemId: 'item-1', itemName: 'Steel Bolt', warehouseId: 'wh-1', warehouseName: 'Main Warehouse', unitId: 'u-pcs', baseUnitCode: 'PCS', enteredQuantity: 10, baseQuantity: 10, unitCost: 20, totalValue: 200, openingDate: '2026-04-01', equityAccountId: 'acc-eq', status: 'POSTED', version: 1 }), { status: 200 }));
+        }
+        if (method === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 'os-1', referenceNumber: 'OS-001', itemId: 'item-1', itemName: 'Steel Bolt', warehouseId: 'wh-1', warehouseName: 'Main Warehouse', unitId: 'u-pcs', baseUnitCode: 'PCS', enteredQuantity: 10, baseQuantity: 10, unitCost: 20, totalValue: 200, openingDate: '2026-04-01', equityAccountId: 'acc-eq', status: 'DRAFT', version: 0 }), { status: 201 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({
+          content: [{ id: 'os-1', referenceNumber: 'OS-001', itemId: 'item-1', itemName: 'Steel Bolt', warehouseId: 'wh-1', warehouseName: 'Main Warehouse', unitId: 'u-pcs', baseUnitCode: 'PCS', enteredQuantity: 10, baseQuantity: 10, unitCost: 20, totalValue: 200, openingDate: '2026-04-01', equityAccountId: 'acc-eq', status: 'DRAFT', version: 0 }],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        }), { status: 200 }));
+      }
       if (url.includes('/api/inventory/items')) {
         if (method === 'POST') {
           return Promise.resolve(new Response(JSON.stringify({ id: 'item-2', organizationId: 'org-1', sku: 'SKU-2', name: 'Copper Wire', itemType: 'STOCK', baseUnitId: 'u-pcs', baseUnitCode: 'PCS', purchasePrice: 100, sellingPrice: 150, reorderLevel: 5, active: true, version: 0 }), { status: 201 }));
@@ -131,5 +161,40 @@ describe('Inventory Foundation UI', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Items' }));
     await screen.findByText('Steel Bolt');
     expect(screen.queryByRole('button', { name: '+ New Item' })).not.toBeInTheDocument();
+  });
+
+  it('supports Warehouse CRUD and Opening Stock draft creation and posting', async () => {
+    mockFetch('OWNER');
+    renderInventory();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Warehouses' }));
+    expect(await screen.findByText('WH-MAIN')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Warehouse Code'), { target: { value: 'WH-2' } });
+    fireEvent.change(screen.getByLabelText('Warehouse Name'), { target: { value: 'Branch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Warehouse' }));
+    await waitFor(() => {
+      expect(screen.getByText('Warehouse created.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Opening Stock' }));
+    expect(await screen.findByText('OS-001')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Stock Item'), { target: { value: 'item-1' } });
+    fireEvent.change(screen.getAllByLabelText('Warehouse')[0], { target: { value: 'wh-1' } });
+    fireEvent.change(screen.getByLabelText('Opening Equity Account'), { target: { value: 'acc-eq' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Unit Cost (Base Unit)'), { target: { value: '20' } });
+    expect(screen.getByText(/Total Value: 200\.00/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+    await waitFor(() => {
+      expect(screen.getByText('Opening stock draft created.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => {
+      expect(screen.getByText('Opening stock posted to ledger and accounting.')).toBeInTheDocument();
+    });
   });
 });

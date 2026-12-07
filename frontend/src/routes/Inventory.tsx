@@ -12,10 +12,13 @@ import {
   InventorySettings,
   InventoryUnit,
   InventoryUnitConversion,
+  InventoryWarehouse,
+  InventoryOpeningStock,
   PaginatedInventoryItems,
+  PaginatedInventoryOpeningStock,
 } from '../types/inventory';
 
-type InventoryTab = 'dashboard' | 'items' | 'categories' | 'units' | 'settings';
+type InventoryTab = 'dashboard' | 'items' | 'categories' | 'units' | 'warehouses' | 'openingStock' | 'settings';
 
 export const Inventory: React.FC = () => {
   const { t } = useTranslation();
@@ -45,6 +48,38 @@ export const Inventory: React.FC = () => {
   });
   const [accounts, setAccounts] = useState<ChartOfAccount[]>([]);
   const [taxRates, setTaxRates] = useState<GstTaxRate[]>([]);
+  const [warehouses, setWarehouses] = useState<InventoryWarehouse[]>([]);
+  const [openingStockPage, setOpeningStockPage] = useState<PaginatedInventoryOpeningStock>({
+    content: [],
+    page: 0,
+    size: 20,
+    totalElements: 0,
+    totalPages: 0,
+    last: true,
+  });
+
+  // Warehouse form
+  const [editingWhId, setEditingWhId] = useState<string | null>(null);
+  const [whCode, setWhCode] = useState('');
+  const [whName, setWhName] = useState('');
+  const [whAddress, setWhAddress] = useState('');
+  const [whDesc, setWhDesc] = useState('');
+  const [whIsDefault, setWhIsDefault] = useState(false);
+
+  // Opening stock filters & form
+  const [osFilterWhId, setOsFilterWhId] = useState('');
+  const [osFilterStatus, setOsFilterStatus] = useState('');
+  const [osPage, setOsPage] = useState(0);
+  const [editingOsId, setEditingOsId] = useState<string | null>(null);
+  const [osRef, setOsRef] = useState('');
+  const [osItemId, setOsItemId] = useState('');
+  const [osWhId, setOsWhId] = useState('');
+  const [osUnitId, setOsUnitId] = useState('');
+  const [osQty, setOsQty] = useState('1');
+  const [osUnitCost, setOsUnitCost] = useState('0');
+  const [osDate, setOsDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [osEquityAccId, setOsEquityAccId] = useState('');
+  const [osNotes, setOsNotes] = useState('');
 
   // Item filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,13 +136,14 @@ export const Inventory: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [settingsRes, catRes, unitRes, convRes, accRes, taxRes] = await Promise.all([
+      const [settingsRes, catRes, unitRes, convRes, accRes, taxRes, whRes] = await Promise.all([
         request('GET', `/api/inventory/settings?organizationId=${activeOrgId}`),
         request('GET', `/api/inventory/categories?organizationId=${activeOrgId}`),
         request('GET', `/api/inventory/units?organizationId=${activeOrgId}`),
         request('GET', `/api/inventory/unit-conversions?organizationId=${activeOrgId}`),
         request('GET', `/api/accounting/accounts?organizationId=${activeOrgId}`),
         request('GET', `/api/gst/tax-rates?organizationId=${activeOrgId}`),
+        request('GET', `/api/inventory/warehouses?organizationId=${activeOrgId}`),
       ]);
       if (settingsRes) {
         setSettings(settingsRes);
@@ -122,6 +158,7 @@ export const Inventory: React.FC = () => {
       setConversions(Array.isArray(convRes) ? convRes : []);
       setAccounts(Array.isArray(accRes) ? accRes : []);
       setTaxRates(Array.isArray(taxRes) ? taxRes : []);
+      setWarehouses(Array.isArray(whRes) ? whRes : []);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('inventory.errors.loadFailed', 'Failed to load inventory data'));
     } finally {
@@ -149,6 +186,25 @@ export const Inventory: React.FC = () => {
     }
   }, [activeOrgId, page, searchQuery, filterItemType, filterCategoryId, request, t]);
 
+  const loadOpeningStock = useCallback(async () => {
+    if (!activeOrgId) return;
+    try {
+      const params = new URLSearchParams({
+        organizationId: activeOrgId,
+        page: String(osPage),
+        size: '20',
+      });
+      if (osFilterWhId) params.set('warehouseId', osFilterWhId);
+      if (osFilterStatus) params.set('status', osFilterStatus);
+      const res = await request('GET', `/api/inventory/opening-stock?${params.toString()}`);
+      if (res && Array.isArray(res.content)) {
+        setOpeningStockPage(res);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load opening stock');
+    }
+  }, [activeOrgId, osPage, osFilterWhId, osFilterStatus, request]);
+
   useEffect(() => {
     loadMasterData();
   }, [loadMasterData]);
@@ -156,6 +212,10 @@ export const Inventory: React.FC = () => {
   useEffect(() => {
     loadItems();
   }, [loadItems]);
+
+  useEffect(() => {
+    loadOpeningStock();
+  }, [loadOpeningStock]);
 
   const resetItemForm = () => {
     setEditingItemId(null);
@@ -385,6 +445,135 @@ export const Inventory: React.FC = () => {
     }
   };
 
+  const handleSaveWarehouse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const payload = {
+        code: whCode.trim(),
+        name: whName.trim(),
+        address: whAddress.trim() || undefined,
+        description: whDesc.trim() || undefined,
+        isDefault: whIsDefault,
+      };
+      if (editingWhId) {
+        await request('PUT', `/api/inventory/warehouses/${editingWhId}?organizationId=${activeOrgId}`, payload);
+        setMessage(t('inventory.messages.warehouseUpdated', 'Warehouse updated.'));
+      } else {
+        await request('POST', `/api/inventory/warehouses?organizationId=${activeOrgId}`, payload);
+        setMessage(t('inventory.messages.warehouseCreated', 'Warehouse created.'));
+      }
+      setEditingWhId(null);
+      setWhCode('');
+      setWhName('');
+      setWhAddress('');
+      setWhDesc('');
+      setWhIsDefault(false);
+      await loadMasterData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save warehouse');
+    }
+  };
+
+  const handleToggleWarehouseStatus = async (wh: InventoryWarehouse) => {
+    if (!activeOrgId) return;
+    setError(null);
+    try {
+      await request(
+        'PATCH',
+        `/api/inventory/warehouses/${wh.id}/status?organizationId=${activeOrgId}&active=${!wh.active}`
+      );
+      await loadMasterData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update warehouse status');
+    }
+  };
+
+  const handleSetDefaultWarehouse = async (wh: InventoryWarehouse) => {
+    if (!activeOrgId) return;
+    setError(null);
+    try {
+      await request('PATCH', `/api/inventory/warehouses/${wh.id}/default?organizationId=${activeOrgId}`);
+      await loadMasterData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to set default warehouse');
+    }
+  };
+
+  const resetOsForm = () => {
+    setEditingOsId(null);
+    setOsRef('');
+    setOsItemId('');
+    setOsWhId('');
+    setOsUnitId('');
+    setOsQty('1');
+    setOsUnitCost('0');
+    setOsDate(new Date().toISOString().slice(0, 10));
+    setOsEquityAccId('');
+    setOsNotes('');
+  };
+
+  const handleSaveOpeningStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const payload = {
+        referenceNumber: osRef.trim() || undefined,
+        itemId: osItemId,
+        warehouseId: osWhId,
+        unitId: osUnitId,
+        quantity: Number(osQty),
+        unitCost: Number(osUnitCost || 0),
+        openingDate: osDate,
+        equityAccountId: osEquityAccId,
+        notes: osNotes.trim() || undefined,
+      };
+      if (editingOsId) {
+        await request('PUT', `/api/inventory/opening-stock/${editingOsId}?organizationId=${activeOrgId}`, payload);
+        setMessage(t('inventory.messages.openingStockUpdated', 'Opening stock draft updated.'));
+      } else {
+        await request('POST', `/api/inventory/opening-stock?organizationId=${activeOrgId}`, payload);
+        setMessage(t('inventory.messages.openingStockCreated', 'Opening stock draft created.'));
+      }
+      resetOsForm();
+      await loadOpeningStock();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save opening stock');
+    }
+  };
+
+  const handlePostOpeningStock = async (id: string) => {
+    if (!activeOrgId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await request('POST', `/api/inventory/opening-stock/${id}/post?organizationId=${activeOrgId}`);
+      setMessage(t('inventory.messages.openingStockPosted', 'Opening stock posted to ledger and accounting.'));
+      await Promise.all([loadOpeningStock(), loadMasterData()]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to post opening stock');
+    }
+  };
+
+  const handleReverseOpeningStock = async (id: string) => {
+    if (!activeOrgId) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await request('POST', `/api/inventory/opening-stock/${id}/reverse?organizationId=${activeOrgId}`, {
+        reason: 'Controlled reversal from Inventory UI',
+      });
+      setMessage(t('inventory.messages.openingStockReversed', 'Opening stock reversed.'));
+      await Promise.all([loadOpeningStock(), loadMasterData()]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to reverse opening stock');
+    }
+  };
+
   if (!activeOrgId) {
     return (
       <div className="content-card">
@@ -399,6 +588,23 @@ export const Inventory: React.FC = () => {
   const assetAccounts = accounts.filter((a) => a.accountType === 'ASSET' && a.isActive);
   const expenseAccounts = accounts.filter((a) => a.accountType === 'EXPENSE' && a.isActive);
   const revenueAccounts = accounts.filter((a) => a.accountType === 'REVENUE' && a.isActive);
+  const equityAccounts = accounts.filter((a) => a.accountType === 'EQUITY' && a.isActive);
+  const stockItems = itemsPage.content.filter((i) => i.itemType === 'STOCK' && i.active);
+
+  const computeOsPreviewBaseQty = (): number => {
+    const qty = Number(osQty || 0);
+    if (!osItemId || !osUnitId || !(qty > 0)) return 0;
+    const item = itemsPage.content.find((i) => i.id === osItemId);
+    if (!item) return qty;
+    if (osUnitId === item.baseUnitId) return qty;
+    const direct = conversions.find((c) => c.fromUnitId === osUnitId && c.toUnitId === item.baseUnitId);
+    if (direct) return qty * direct.conversionFactor;
+    const reverse = conversions.find((c) => c.fromUnitId === item.baseUnitId && c.toUnitId === osUnitId);
+    if (reverse && reverse.conversionFactor > 0) return qty / reverse.conversionFactor;
+    return qty;
+  };
+  const osPreviewBaseQty = computeOsPreviewBaseQty();
+  const osPreviewTotal = osPreviewBaseQty * Number(osUnitCost || 0);
 
   return (
     <div className="accounting-container">
@@ -411,7 +617,7 @@ export const Inventory: React.FC = () => {
           )}
         </p>
         <div className="accounting-tabs" role="tablist">
-          {(['dashboard', 'items', 'categories', 'units', 'settings'] as InventoryTab[]).map((tab) => (
+          {(['dashboard', 'items', 'categories', 'units', 'warehouses', 'openingStock', 'settings'] as InventoryTab[]).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -980,6 +1186,339 @@ export const Inventory: React.FC = () => {
                         >
                           {t('inventory.edit', 'Edit')}
                         </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'warehouses' && (
+        <div className="content-card">
+          <h3>{t('inventory.warehouses.heading', 'Warehouses')}</h3>
+          {canManage && (
+            <form onSubmit={handleSaveWarehouse} className="org-form" style={{ marginBottom: '20px' }}>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="wh-code">{t('inventory.warehouses.code', 'Warehouse Code')}</label>
+                  <input id="wh-code" required value={whCode} onChange={(e) => setWhCode(e.target.value)} placeholder="WH-MAIN" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="wh-name">{t('inventory.warehouses.name', 'Warehouse Name')}</label>
+                  <input id="wh-name" required value={whName} onChange={(e) => setWhName(e.target.value)} placeholder="Main Warehouse" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="wh-address">{t('inventory.warehouses.address', 'Address')}</label>
+                  <input id="wh-address" value={whAddress} onChange={(e) => setWhAddress(e.target.value)} />
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 2 }}>
+                  <label htmlFor="wh-desc">{t('inventory.description', 'Description')}</label>
+                  <input id="wh-desc" value={whDesc} onChange={(e) => setWhDesc(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ display: 'flex', alignItems: 'center' }}>
+                  <label htmlFor="wh-default">
+                    <input
+                      id="wh-default"
+                      type="checkbox"
+                      checked={whIsDefault}
+                      onChange={(e) => setWhIsDefault(e.target.checked)}
+                      style={{ marginRight: '8px' }}
+                    />
+                    {t('inventory.warehouses.defaultLabel', 'Default Warehouse')}
+                  </label>
+                </div>
+              </div>
+              <div className="form-actions">
+                <button type="submit" className="btn-primary">
+                  {editingWhId ? t('inventory.warehouses.updateBtn', 'Update Warehouse') : t('inventory.warehouses.addBtn', 'Add Warehouse')}
+                </button>
+                {editingWhId && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setEditingWhId(null);
+                      setWhCode('');
+                      setWhName('');
+                      setWhAddress('');
+                      setWhDesc('');
+                      setWhIsDefault(false);
+                    }}
+                  >
+                    {t('inventory.cancel', 'Cancel')}
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
+          {warehouses.length === 0 ? (
+            <p className="empty-state">{t('inventory.warehouses.empty', 'No warehouses configured yet.')}</p>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('inventory.warehouses.code', 'Code')}</th>
+                  <th>{t('inventory.warehouses.name', 'Name')}</th>
+                  <th>{t('inventory.warehouses.address', 'Address')}</th>
+                  <th>{t('inventory.warehouses.defaultLabel', 'Default')}</th>
+                  <th>{t('inventory.status', 'Status')}</th>
+                  {canManage && <th>{t('inventory.actions', 'Actions')}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {warehouses.map((w) => (
+                  <tr key={w.id}>
+                    <td>{w.code}</td>
+                    <td>{w.name}</td>
+                    <td>{w.address || '—'}</td>
+                    <td>{w.default ? t('inventory.warehouses.defaultBadge', 'Default') : '—'}</td>
+                    <td>{w.active ? t('inventory.active', 'Active') : t('inventory.inactive', 'Inactive')}</td>
+                    {canManage && (
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setEditingWhId(w.id);
+                            setWhCode(w.code);
+                            setWhName(w.name);
+                            setWhAddress(w.address || '');
+                            setWhDesc(w.description || '');
+                            setWhIsDefault(w.default);
+                          }}
+                        >
+                          {t('inventory.edit', 'Edit')}
+                        </button>{' '}
+                        {!w.default && w.active && (
+                          <>
+                            <button type="button" className="btn-secondary" onClick={() => handleSetDefaultWarehouse(w)}>
+                              {t('inventory.warehouses.setDefaultBtn', 'Set Default')}
+                            </button>{' '}
+                          </>
+                        )}
+                        <button type="button" className="btn-secondary" onClick={() => handleToggleWarehouseStatus(w)}>
+                          {w.active ? t('inventory.deactivate', 'Deactivate') : t('inventory.activate', 'Activate')}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'openingStock' && (
+        <div className="content-card">
+          <h3>{t('inventory.openingStock.heading', 'Opening Stock')}</h3>
+          {canManage && (
+            <form onSubmit={handleSaveOpeningStock} className="org-form" style={{ marginBottom: '20px' }}>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="os-item">{t('inventory.openingStock.item', 'Stock Item')}</label>
+                  <select
+                    id="os-item"
+                    required
+                    value={osItemId}
+                    onChange={(e) => {
+                      const nextItemId = e.target.value;
+                      setOsItemId(nextItemId);
+                      const found = stockItems.find((i) => i.id === nextItemId);
+                      if (found) setOsUnitId(found.baseUnitId);
+                    }}
+                  >
+                    <option value="">{t('inventory.openingStock.selectItem', 'Select STOCK item')}</option>
+                    {stockItems.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.sku ? `${i.sku} - ` : ''}{i.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="os-wh">{t('inventory.openingStock.warehouse', 'Warehouse')}</label>
+                  <select id="os-wh" required value={osWhId} onChange={(e) => setOsWhId(e.target.value)}>
+                    <option value="">{t('inventory.openingStock.selectWarehouse', 'Select warehouse')}</option>
+                    {warehouses
+                      .filter((w) => w.active || w.id === osWhId)
+                      .map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.code} - {w.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="os-unit">{t('inventory.openingStock.unit', 'Unit')}</label>
+                  <select id="os-unit" required value={osUnitId} onChange={(e) => setOsUnitId(e.target.value)}>
+                    <option value="">{t('inventory.select', 'Select unit')}</option>
+                    {units
+                      .filter((u) => u.active || u.id === osUnitId)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.code} - {u.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="os-qty">{t('inventory.openingStock.quantity', 'Quantity')}</label>
+                  <input id="os-qty" type="number" step="0.0001" min="0.0001" required value={osQty} onChange={(e) => setOsQty(e.target.value)} />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="os-cost">{t('inventory.openingStock.unitCost', 'Unit Cost (Base Unit)')}</label>
+                  <input id="os-cost" type="number" step="0.0001" min="0" required value={osUnitCost} onChange={(e) => setOsUnitCost(e.target.value)} />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="os-date">{t('inventory.openingStock.openingDate', 'Opening Date')}</label>
+                  <input id="os-date" type="date" required value={osDate} onChange={(e) => setOsDate(e.target.value)} />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="os-equity">{t('inventory.openingStock.equityAccount', 'Opening Equity Account')}</label>
+                  <select id="os-equity" required value={osEquityAccId} onChange={(e) => setOsEquityAccId(e.target.value)}>
+                    <option value="">{t('inventory.openingStock.selectEquity', 'Select EQUITY account')}</option>
+                    {equityAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.accountCode} - {a.accountName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="os-ref">{t('inventory.openingStock.referenceNumber', 'Reference # (Optional)')}</label>
+                  <input id="os-ref" value={osRef} onChange={(e) => setOsRef(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ flex: 2 }}>
+                  <label htmlFor="os-notes">{t('inventory.openingStock.notes', 'Notes')}</label>
+                  <input id="os-notes" value={osNotes} onChange={(e) => setOsNotes(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ display: 'flex', alignItems: 'center' }}>
+                  <strong>
+                    {t('inventory.openingStock.calculatedTotal', 'Total Value')}: {osPreviewTotal.toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+              <div className="form-actions">
+                <button type="submit" className="btn-primary">
+                  {editingOsId ? t('inventory.openingStock.updateDraftBtn', 'Update Draft') : t('inventory.openingStock.saveDraftBtn', 'Save Draft')}
+                </button>
+                {editingOsId && (
+                  <button type="button" className="btn-secondary" onClick={resetOsForm}>
+                    {t('inventory.cancel', 'Cancel')}
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
+          <div className="form-row" style={{ marginBottom: '16px' }}>
+            <div className="form-group">
+              <select
+                value={osFilterWhId}
+                onChange={(e) => {
+                  setOsFilterWhId(e.target.value);
+                  setOsPage(0);
+                }}
+                aria-label={t('inventory.openingStock.warehouse', 'Warehouse')}
+              >
+                <option value="">{t('inventory.openingStock.allWarehouses', 'All Warehouses')}</option>
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.code} - {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <select
+                value={osFilterStatus}
+                onChange={(e) => {
+                  setOsFilterStatus(e.target.value);
+                  setOsPage(0);
+                }}
+                aria-label={t('inventory.status', 'Status')}
+              >
+                <option value="">{t('inventory.openingStock.allStatuses', 'All Statuses')}</option>
+                <option value="DRAFT">DRAFT</option>
+                <option value="POSTED">POSTED</option>
+                <option value="REVERSED">REVERSED</option>
+              </select>
+            </div>
+          </div>
+
+          {openingStockPage.content.length === 0 ? (
+            <p className="empty-state">{t('inventory.openingStock.empty', 'No opening stock records found.')}</p>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('inventory.openingStock.referenceNumber', 'Reference')}</th>
+                  <th>{t('inventory.openingStock.item', 'Item')}</th>
+                  <th>{t('inventory.openingStock.warehouse', 'Warehouse')}</th>
+                  <th>{t('inventory.openingStock.quantity', 'Qty (Base)')}</th>
+                  <th>{t('inventory.openingStock.unitCost', 'Unit Cost')}</th>
+                  <th>{t('inventory.openingStock.calculatedTotal', 'Total Value')}</th>
+                  <th>{t('inventory.openingStock.openingDate', 'Date')}</th>
+                  <th>{t('inventory.status', 'Status')}</th>
+                  {canManage && <th>{t('inventory.actions', 'Actions')}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {openingStockPage.content.map((os: InventoryOpeningStock) => (
+                  <tr key={os.id}>
+                    <td>{os.referenceNumber}</td>
+                    <td>{os.itemName || os.itemId}</td>
+                    <td>{os.warehouseName || os.warehouseCode || os.warehouseId}</td>
+                    <td>
+                      {os.baseQuantity} {os.baseUnitCode || ''}
+                    </td>
+                    <td>{Number(os.unitCost).toFixed(2)}</td>
+                    <td>{Number(os.totalValue).toFixed(2)}</td>
+                    <td>{os.openingDate}</td>
+                    <td>{os.status}</td>
+                    {canManage && (
+                      <td>
+                        {os.status === 'DRAFT' && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                setEditingOsId(os.id);
+                                setOsRef(os.referenceNumber);
+                                setOsItemId(os.itemId);
+                                setOsWhId(os.warehouseId);
+                                setOsUnitId(os.unitId);
+                                setOsQty(String(os.enteredQuantity));
+                                setOsUnitCost(String(os.unitCost));
+                                setOsDate(os.openingDate);
+                                setOsEquityAccId(os.equityAccountId);
+                                setOsNotes(os.notes || '');
+                              }}
+                            >
+                              {t('inventory.edit', 'Edit')}
+                            </button>{' '}
+                            <button type="button" className="btn-primary" onClick={() => handlePostOpeningStock(os.id)}>
+                              {t('inventory.openingStock.postBtn', 'Post')}
+                            </button>
+                          </>
+                        )}
+                        {os.status === 'POSTED' && (
+                          <button type="button" className="btn-secondary" onClick={() => handleReverseOpeningStock(os.id)}>
+                            {t('inventory.openingStock.reverseBtn', 'Reverse')}
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>

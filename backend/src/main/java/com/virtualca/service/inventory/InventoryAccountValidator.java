@@ -55,4 +55,8 @@ public class InventoryAccountValidator {
     public static Set<AccountType> adjustmentAllowed() {
         return EnumSet.of(AccountType.EXPENSE, AccountType.REVENUE);
     }
+
+    public static Set<AccountType> equityOnly() {
+        return EnumSet.of(AccountType.EQUITY);
+    }
 }

@@ -3,9 +3,12 @@ package com.virtualca.service.inventory;
 import com.virtualca.dto.inventory.InventorySettingsRequest;
 import com.virtualca.dto.inventory.InventorySettingsResponse;
 import com.virtualca.model.inventory.InventoryCostingMethod;
+import com.virtualca.model.inventory.InventoryMovementStatus;
 import com.virtualca.model.inventory.InventorySettings;
 import com.virtualca.repository.inventory.InventorySettingsRepository;
+import com.virtualca.repository.inventory.InventoryStockMovementRepository;
 import com.virtualca.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,13 +18,23 @@ import java.util.UUID;
 public class InventorySettingsService {
 
     private final InventorySettingsRepository settingsRepository;
+    private final InventoryStockMovementRepository movementRepository;
     private final InventoryAccountValidator accountValidator;
     private final AuditLogService auditLogService;
 
     public InventorySettingsService(InventorySettingsRepository settingsRepository,
                                     InventoryAccountValidator accountValidator,
                                     AuditLogService auditLogService) {
+        this(settingsRepository, null, accountValidator, auditLogService);
+    }
+
+    @Autowired
+    public InventorySettingsService(InventorySettingsRepository settingsRepository,
+                                    InventoryStockMovementRepository movementRepository,
+                                    InventoryAccountValidator accountValidator,
+                                    AuditLogService auditLogService) {
         this.settingsRepository = settingsRepository;
+        this.movementRepository = movementRepository;
         this.accountValidator = accountValidator;
         this.auditLogService = auditLogService;
     }
@@ -75,11 +88,9 @@ public class InventorySettingsService {
         return toResponse(saved);
     }
 
-    /**
-     * Phase 8D will query posted stock movements for this organization before permitting costing-method changes.
-     */
     protected boolean hasPostedStockMovements(UUID organizationId) {
-        return false;
+        return movementRepository != null
+                && movementRepository.existsByOrganizationIdAndStatus(organizationId, InventoryMovementStatus.POSTED);
     }
 
     private InventorySettingsResponse toResponse(InventorySettings settings) {

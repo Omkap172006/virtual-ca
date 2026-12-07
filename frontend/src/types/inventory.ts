@@ -133,3 +133,81 @@ export interface PaginatedInventoryItems {
   totalPages: number;
   last: boolean;
 }
+
+export interface InventoryWarehouse {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  address?: string | null;
+  description?: string | null;
+  default: boolean;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventoryWarehouseRequest {
+  code: string;
+  name: string;
+  address?: string;
+  description?: string;
+  isDefault: boolean;
+}
+
+export type InventoryOpeningStockStatus = 'DRAFT' | 'POSTED' | 'REVERSED' | 'CANCELLED';
+
+export interface InventoryOpeningStock {
+  id: string;
+  organizationId: string;
+  referenceNumber: string;
+  itemId: string;
+  itemSku?: string | null;
+  itemName?: string;
+  warehouseId: string;
+  warehouseCode?: string;
+  warehouseName?: string;
+  unitId: string;
+  unitCode?: string;
+  baseUnitCode?: string;
+  enteredQuantity: number;
+  baseQuantity: number;
+  unitCost: number;
+  totalValue: number;
+  openingDate: string;
+  financialYearId?: string | null;
+  accountingPeriodId?: string | null;
+  equityAccountId: string;
+  status: InventoryOpeningStockStatus;
+  stockMovementId?: string | null;
+  reversalMovementId?: string | null;
+  journalEntryId?: string | null;
+  reversalJournalEntryId?: string | null;
+  notes?: string | null;
+  postedAt?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  version: number;
+}
+
+export interface InventoryOpeningStockRequest {
+  referenceNumber?: string;
+  itemId: string;
+  warehouseId: string;
+  unitId: string;
+  quantity: number;
+  unitCost: number;
+  openingDate: string;
+  equityAccountId: string;
+  notes?: string;
+}
+
+export interface PaginatedInventoryOpeningStock {
+  content: InventoryOpeningStock[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
