@@ -17,8 +17,18 @@ import {
   PaginatedInventoryItems,
   PaginatedInventoryOpeningStock,
 } from '../types/inventory';
+import { StockMovementsAndBalancesView } from './inventory/StockMovementsAndBalancesView';
 
-type InventoryTab = 'dashboard' | 'items' | 'categories' | 'units' | 'warehouses' | 'openingStock' | 'settings';
+type InventoryTab =
+  | 'dashboard'
+  | 'items'
+  | 'categories'
+  | 'units'
+  | 'warehouses'
+  | 'openingStock'
+  | 'stockBalances'
+  | 'stockMovements'
+  | 'settings';
 
 export const Inventory: React.FC = () => {
   const { t } = useTranslation();
@@ -617,7 +627,17 @@ export const Inventory: React.FC = () => {
           )}
         </p>
         <div className="accounting-tabs" role="tablist">
-          {(['dashboard', 'items', 'categories', 'units', 'warehouses', 'openingStock', 'settings'] as InventoryTab[]).map((tab) => (
+          {([
+            'dashboard',
+            'items',
+            'categories',
+            'units',
+            'warehouses',
+            'openingStock',
+            'stockBalances',
+            'stockMovements',
+            'settings',
+          ] as InventoryTab[]).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -1527,6 +1547,32 @@ export const Inventory: React.FC = () => {
             </table>
           )}
         </div>
+      )}
+
+      {activeTab === 'stockBalances' && (
+        <StockMovementsAndBalancesView
+          mode="balances"
+          organizationId={activeOrgId}
+          canManage={canManage}
+          items={itemsPage.content}
+          warehouses={warehouses}
+          units={units}
+          accounts={accounts}
+          onDataChanged={loadMasterData}
+        />
+      )}
+
+      {activeTab === 'stockMovements' && (
+        <StockMovementsAndBalancesView
+          mode="movements"
+          organizationId={activeOrgId}
+          canManage={canManage}
+          items={itemsPage.content}
+          warehouses={warehouses}
+          units={units}
+          accounts={accounts}
+          onDataChanged={loadMasterData}
+        />
       )}
 
       {activeTab === 'settings' && (

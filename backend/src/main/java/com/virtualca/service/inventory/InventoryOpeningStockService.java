@@ -230,7 +230,8 @@ public class InventoryOpeningStockService {
         os.setBaseQuantity(baseQuantity);
         os.setTotalValue(totalValue);
 
-        // Lock or initialize stock balance
+        // Lock or initialize stock balance race-free
+        balanceRepository.insertBalanceIfAbsent(UUID.randomUUID(), organizationId, item.getId(), os.getWarehouseId());
         InventoryStockBalance balance = balanceRepository.findForUpdate(organizationId, item.getId(), os.getWarehouseId())
                 .orElseGet(() -> {
                     InventoryStockBalance created = new InventoryStockBalance();

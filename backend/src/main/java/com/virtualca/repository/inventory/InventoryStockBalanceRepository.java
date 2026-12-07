@@ -2,8 +2,11 @@ package com.virtualca.repository.inventory;
 
 import com.virtualca.model.inventory.InventoryStockBalance;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -23,6 +26,31 @@ public interface InventoryStockBalanceRepository extends JpaRepository<Inventory
             @Param("orgId") UUID organizationId,
             @Param("itemId") UUID itemId,
             @Param("whId") UUID warehouseId);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO inventory_stock_balance (id, organization_id, item_id, warehouse_id, quantity_on_hand, total_value, average_unit_cost, version)
+            VALUES (:id, :orgId, :itemId, :whId, 0.0000, 0.0000, 0.0000, 0)
+            ON CONFLICT (organization_id, item_id, warehouse_id) DO NOTHING
+            """, nativeQuery = true)
+    void insertBalanceIfAbsent(
+            @Param("id") UUID id,
+            @Param("orgId") UUID organizationId,
+            @Param("itemId") UUID itemId,
+            @Param("whId") UUID warehouseId);
+
+    @Query("""
+            SELECT b FROM InventoryStockBalance b
+            WHERE b.organizationId = :orgId
+              AND (:warehouseId IS NULL OR b.warehouseId = :warehouseId)
+              AND (:itemId IS NULL OR b.itemId = :itemId)
+            ORDER BY b.updatedAt DESC
+            """)
+    Page<InventoryStockBalance> searchBalances(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId,
+            @Param("itemId") UUID itemId,
+            Pageable pageable);
 
     @Query("SELECT COUNT(b) > 0 FROM InventoryStockBalance b WHERE b.organizationId = :orgId AND b.warehouseId = :whId AND b.quantityOnHand <> :zero")
     boolean existsNonZeroBalanceForWarehouse(

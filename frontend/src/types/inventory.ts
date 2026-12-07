@@ -211,3 +211,87 @@ export interface PaginatedInventoryOpeningStock {
   totalPages: number;
   last: boolean;
 }
+
+export type InventoryMovementType =
+  | 'OPENING_STOCK'
+  | 'PURCHASE_RECEIPT'
+  | 'SALES_ISSUE'
+  | 'PURCHASE_RETURN'
+  | 'SALES_RETURN'
+  | 'WAREHOUSE_TRANSFER'
+  | 'STOCK_ADJUSTMENT'
+  | 'REVERSAL';
+
+export type InventoryMovementStatus = 'DRAFT' | 'POSTED' | 'REVERSED';
+
+export interface StockBalance {
+  id: string;
+  organizationId: string;
+  itemId: string;
+  itemSku?: string | null;
+  itemName?: string;
+  baseUnitCode?: string;
+  warehouseId: string;
+  warehouseCode?: string;
+  warehouseName?: string;
+  quantityOnHand: number;
+  totalValue: number;
+  averageUnitCost: number;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface PaginatedStockBalances {
+  content: StockBalance[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface StockMovementLine {
+  id: string;
+  lineNumber: number;
+  itemId: string;
+  itemSku?: string | null;
+  itemName?: string;
+  baseUnitCode?: string;
+  warehouseId: string;
+  warehouseCode?: string;
+  warehouseName?: string;
+  direction: 'IN' | 'OUT';
+  quantity: number;
+  unitCost: number;
+  totalValue: number;
+  sourceLineId?: string | null;
+}
+
+export interface StockMovement {
+  id: string;
+  organizationId: string;
+  movementNumber: string;
+  movementType: InventoryMovementType;
+  sourceType: string;
+  sourceId?: string | null;
+  movementDate: string;
+  status: InventoryMovementStatus;
+  reversalOfMovementId?: string | null;
+  reversedByMovementId?: string | null;
+  journalEntryId?: string | null;
+  notes?: string | null;
+  postedAt?: string | null;
+  reversedAt?: string | null;
+  createdAt?: string;
+  version: number;
+  lines?: StockMovementLine[];
+}
+
+export interface PaginatedStockMovements {
+  content: StockMovement[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
