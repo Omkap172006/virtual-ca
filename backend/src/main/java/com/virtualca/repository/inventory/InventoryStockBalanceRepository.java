@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -57,4 +58,38 @@ public interface InventoryStockBalanceRepository extends JpaRepository<Inventory
             @Param("orgId") UUID organizationId,
             @Param("whId") UUID warehouseId,
             @Param("zero") BigDecimal zero);
+
+    List<InventoryStockBalance> findAllByOrganizationId(UUID organizationId);
+
+    @Query("""
+            SELECT COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.totalValue), 0)
+            FROM InventoryStockBalance b
+            WHERE b.organizationId = :orgId
+              AND (:warehouseId IS NULL OR b.warehouseId = :warehouseId)
+            """)
+    List<Object[]> sumQuantityAndValue(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId);
+
+    @Query("""
+            SELECT b.warehouseId, COUNT(DISTINCT b.itemId), COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.totalValue), 0)
+            FROM InventoryStockBalance b
+            WHERE b.organizationId = :orgId
+              AND (:warehouseId IS NULL OR b.warehouseId = :warehouseId)
+            GROUP BY b.warehouseId
+            """)
+    List<Object[]> sumByWarehouse(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId);
+
+    @Query("""
+            SELECT b FROM InventoryStockBalance b
+            WHERE b.organizationId = :orgId
+              AND (:warehouseId IS NULL OR b.warehouseId = :warehouseId)
+              AND b.quantityOnHand < 0
+            ORDER BY b.quantityOnHand ASC
+            """)
+    List<InventoryStockBalance> findNegativeBalances(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId);
 }

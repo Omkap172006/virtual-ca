@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,4 +51,12 @@ public interface JournalEntryLineRepository extends JpaRepository<JournalEntryLi
             return findAllPostedLinesForAccount(orgId, accountId);
         }
     }
+
+    @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount - l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId IN :accountIds AND j.status IN ('POSTED', 'REVERSED') " +
+           "GROUP BY l.accountId")
+    List<Object[]> sumPostedNetBalancesByAccountIds(
+            @Param("orgId") UUID orgId,
+            @Param("accountIds") Collection<UUID> accountIds);
 }

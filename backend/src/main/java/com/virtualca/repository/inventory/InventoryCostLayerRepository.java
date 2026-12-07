@@ -33,4 +33,17 @@ public interface InventoryCostLayerRepository extends JpaRepository<InventoryCos
             @Param("orgId") UUID organizationId,
             @Param("itemId") UUID itemId,
             @Param("whId") UUID warehouseId);
+
+    @Query("""
+            SELECT l FROM InventoryCostLayer l
+            WHERE l.organizationId = :orgId
+              AND l.remainingQuantity > 0
+              AND (:warehouseId IS NULL OR l.warehouseId = :warehouseId)
+              AND (:itemId IS NULL OR l.itemId = :itemId)
+            ORDER BY l.receivedDate ASC, l.createdAt ASC, l.id ASC
+            """)
+    List<InventoryCostLayer> findRemainingLayersForValuation(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId,
+            @Param("itemId") UUID itemId);
 }

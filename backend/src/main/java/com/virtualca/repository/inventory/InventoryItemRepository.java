@@ -9,12 +9,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface InventoryItemRepository extends JpaRepository<InventoryItem, UUID> {
     Optional<InventoryItem> findByIdAndOrganizationId(UUID id, UUID organizationId);
+    List<InventoryItem> findByOrganizationIdOrderByNameAsc(UUID organizationId);
+    List<InventoryItem> findByOrganizationIdAndItemTypeAndIsActiveTrueOrderByNameAsc(UUID organizationId, InventoryItemType itemType);
     boolean existsByOrganizationIdAndSkuIgnoreCase(UUID organizationId, String sku);
     boolean existsByOrganizationIdAndSkuIgnoreCaseAndIdNot(UUID organizationId, String sku, UUID id);
     boolean existsByOrganizationIdAndCategoryId(UUID organizationId, UUID categoryId);
