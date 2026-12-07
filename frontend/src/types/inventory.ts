@@ -1,0 +1,135 @@
+export type InventoryCostingMethod = 'WEIGHTED_AVERAGE' | 'FIFO';
+export type InventoryItemType = 'STOCK' | 'NON_STOCK' | 'SERVICE';
+
+export interface InventorySettings {
+  organizationId: string;
+  costingMethod: InventoryCostingMethod;
+  allowNegativeStock: boolean;
+  costingMethodLocked: boolean;
+  defaultInventoryAccountId?: string | null;
+  defaultCogsAccountId?: string | null;
+  defaultAdjustmentAccountId?: string | null;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventorySettingsRequest {
+  costingMethod: InventoryCostingMethod;
+  allowNegativeStock: boolean;
+  defaultInventoryAccountId?: string | null;
+  defaultCogsAccountId?: string | null;
+  defaultAdjustmentAccountId?: string | null;
+}
+
+export interface InventoryCategory {
+  id: string;
+  organizationId: string;
+  name: string;
+  description?: string | null;
+  parentCategoryId?: string | null;
+  parentCategoryName?: string | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventoryCategoryRequest {
+  name: string;
+  description?: string;
+  parentCategoryId?: string | null;
+}
+
+export interface InventoryUnit {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventoryUnitRequest {
+  code: string;
+  name: string;
+  description?: string;
+}
+
+export interface InventoryUnitConversion {
+  id: string;
+  organizationId: string;
+  fromUnitId: string;
+  fromUnitCode?: string;
+  fromUnitName?: string;
+  toUnitId: string;
+  toUnitCode?: string;
+  toUnitName?: string;
+  conversionFactor: number;
+  createdAt?: string;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventoryUnitConversionRequest {
+  fromUnitId: string;
+  toUnitId: string;
+  conversionFactor: number;
+}
+
+export interface InventoryItem {
+  id: string;
+  organizationId: string;
+  sku?: string | null;
+  name: string;
+  description?: string | null;
+  itemType: InventoryItemType;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  baseUnitId: string;
+  baseUnitCode?: string;
+  baseUnitName?: string;
+  hsnSacCode?: string | null;
+  defaultTaxRateId?: string | null;
+  defaultTaxRateName?: string | null;
+  purchasePrice: number;
+  sellingPrice: number;
+  reorderLevel: number;
+  inventoryAccountId?: string | null;
+  cogsAccountId?: string | null;
+  salesAccountId?: string | null;
+  purchaseAccountId?: string | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  version: number;
+}
+
+export interface InventoryItemRequest {
+  sku?: string;
+  name: string;
+  description?: string;
+  itemType: InventoryItemType;
+  categoryId?: string | null;
+  baseUnitId: string;
+  hsnSacCode?: string;
+  defaultTaxRateId?: string | null;
+  purchasePrice: number;
+  sellingPrice: number;
+  reorderLevel: number;
+  inventoryAccountId?: string | null;
+  cogsAccountId?: string | null;
+  salesAccountId?: string | null;
+  purchaseAccountId?: string | null;
+}
+
+export interface PaginatedInventoryItems {
+  content: InventoryItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}

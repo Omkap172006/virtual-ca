@@ -86,7 +86,7 @@ describe('App Layout and Navigation', () => {
       { path: '/accounting', heading: /Professional Accounting Engine/i },
       { path: '/invoices', heading: /GST Invoices & Documents/i },
       { path: '/expenses', heading: /Expenses/i },
-      { path: '/inventory', heading: /Inventory/i },
+      { path: '/inventory', heading: /Inventory Foundation/i },
       { path: '/tax-compliance', heading: /GST & Tax Compliance/i },
       { path: '/payroll', heading: /Payroll/i },
       { path: '/reports', heading: /Reports/i },

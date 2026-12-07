@@ -6,6 +6,7 @@ import OrganizationSettings from './routes/OrganizationSettings';
 import AccountSettings from './routes/AccountSettings';
 import Accounting from './routes/Accounting';
 import Invoices from './routes/Invoices';
+import { Inventory } from './routes/Inventory';
 import TaxCompliance from './routes/TaxCompliance';
 import Login from './routes/Login';
 import Register from './routes/Register';
@@ -151,7 +152,7 @@ const App: React.FC = () => {
               path="/inventory"
               element={
                 <ProtectedRoute>
-                  <ComingSoon moduleName="Inventory" />
+                  <Inventory />
                 </ProtectedRoute>
               }
             />
