@@ -35,6 +35,8 @@ public class GstDocumentResponse {
     private UUID financialYearId;
     private UUID accountingPeriodId;
     private UUID journalEntryId;
+    private UUID stockMovementId;
+    private UUID cogsJournalEntryId;
     private BigDecimal subtotalAmount;
     private BigDecimal discountTotal;
     private BigDecimal taxableTotal;
@@ -92,6 +94,10 @@ public class GstDocumentResponse {
     public void setAccountingPeriodId(UUID accountingPeriodId) { this.accountingPeriodId = accountingPeriodId; }
     public UUID getJournalEntryId() { return journalEntryId; }
     public void setJournalEntryId(UUID journalEntryId) { this.journalEntryId = journalEntryId; }
+    public UUID getStockMovementId() { return stockMovementId; }
+    public void setStockMovementId(UUID stockMovementId) { this.stockMovementId = stockMovementId; }
+    public UUID getCogsJournalEntryId() { return cogsJournalEntryId; }
+    public void setCogsJournalEntryId(UUID cogsJournalEntryId) { this.cogsJournalEntryId = cogsJournalEntryId; }
     public BigDecimal getSubtotalAmount() { return subtotalAmount; }
     public void setSubtotalAmount(BigDecimal subtotalAmount) { this.subtotalAmount = subtotalAmount; }
     public BigDecimal getDiscountTotal() { return discountTotal; }

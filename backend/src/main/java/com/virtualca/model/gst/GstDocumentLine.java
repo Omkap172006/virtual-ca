@@ -77,6 +77,15 @@ public class GstDocumentLine {
     @Column(name = "itc_ineligible_reason", length = 50)
     private String itcIneligibleReason;
 
+    @Column(name = "item_id")
+    private UUID itemId;
+
+    @Column(name = "warehouse_id")
+    private UUID warehouseId;
+
+    @Column(name = "unit_id")
+    private UUID unitId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -132,6 +141,12 @@ public class GstDocumentLine {
     public void setSupplyCategory(GstSupplyCategory supplyCategory) { this.supplyCategory = supplyCategory; }
     public String getItcIneligibleReason() { return itcIneligibleReason; }
     public void setItcIneligibleReason(String itcIneligibleReason) { this.itcIneligibleReason = itcIneligibleReason; }
+    public UUID getItemId() { return itemId; }
+    public void setItemId(UUID itemId) { this.itemId = itemId; }
+    public UUID getWarehouseId() { return warehouseId; }
+    public void setWarehouseId(UUID warehouseId) { this.warehouseId = warehouseId; }
+    public UUID getUnitId() { return unitId; }
+    public void setUnitId(UUID unitId) { this.unitId = unitId; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

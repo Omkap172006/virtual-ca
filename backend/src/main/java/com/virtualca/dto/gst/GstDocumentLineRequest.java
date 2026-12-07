@@ -42,6 +42,10 @@ public class GstDocumentLineRequest {
 
     private GstSupplyCategory supplyCategory = GstSupplyCategory.TAXABLE;
 
+    private UUID itemId;
+    private UUID warehouseId;
+    private UUID unitId;
+
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public String getHsnSacCode() { return hsnSacCode; }
@@ -64,4 +68,10 @@ public class GstDocumentLineRequest {
     public void setItcEligible(Boolean itcEligible) { this.itcEligible = itcEligible; }
     public GstSupplyCategory getSupplyCategory() { return supplyCategory; }
     public void setSupplyCategory(GstSupplyCategory supplyCategory) { this.supplyCategory = supplyCategory; }
+    public UUID getItemId() { return itemId; }
+    public void setItemId(UUID itemId) { this.itemId = itemId; }
+    public UUID getWarehouseId() { return warehouseId; }
+    public void setWarehouseId(UUID warehouseId) { this.warehouseId = warehouseId; }
+    public UUID getUnitId() { return unitId; }
+    public void setUnitId(UUID unitId) { this.unitId = unitId; }
 }

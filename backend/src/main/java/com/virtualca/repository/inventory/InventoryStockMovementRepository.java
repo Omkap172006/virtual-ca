@@ -33,6 +33,12 @@ public interface InventoryStockMovementRepository extends JpaRepository<Inventor
             InventoryMovementStatus status,
             InventoryMovementType excludedType);
 
+    Optional<InventoryStockMovement> findByOrganizationIdAndSourceTypeAndSourceIdAndMovementTypeNot(
+            UUID organizationId,
+            String sourceType,
+            UUID sourceId,
+            InventoryMovementType excludedType);
+
     @Query("""
             SELECT COUNT(m) > 0 FROM InventoryStockMovement m
             JOIN InventoryStockMovementLine l ON l.movementId = m.id AND l.organizationId = m.organizationId

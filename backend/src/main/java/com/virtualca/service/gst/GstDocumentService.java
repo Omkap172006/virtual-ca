@@ -22,6 +22,8 @@ import com.virtualca.repository.gst.GstSettingsRepository;
 import com.virtualca.service.AuditLogService;
 import com.virtualca.service.accounting.AccountingPeriodService;
 import com.virtualca.service.accounting.DoubleEntryAccountingEngine;
+import com.virtualca.service.inventory.GstInventoryIntegrationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -51,6 +53,7 @@ public class GstDocumentService {
     private final AccountingPeriodService periodService;
     private final GstReturnPeriodService returnPeriodService;
     private final AuditLogService auditLogService;
+    private final GstInventoryIntegrationService inventoryIntegrationService;
 
     public GstDocumentService(GstDocumentRepository documentRepository,
                               GstDocumentLineRepository lineRepository,
@@ -65,6 +68,26 @@ public class GstDocumentService {
                               AccountingPeriodService periodService,
                               GstReturnPeriodService returnPeriodService,
                               AuditLogService auditLogService) {
+        this(documentRepository, lineRepository, sequenceRepository, hsnSacRepository, settingsRepository,
+                customerRepository, supplierRepository, accountRepository, calculationService, accountingEngine,
+                periodService, returnPeriodService, auditLogService, null);
+    }
+
+    @Autowired
+    public GstDocumentService(GstDocumentRepository documentRepository,
+                              GstDocumentLineRepository lineRepository,
+                              GstDocumentSequenceRepository sequenceRepository,
+                              GstHsnSacCodeRepository hsnSacRepository,
+                              GstSettingsRepository settingsRepository,
+                              CustomerRepository customerRepository,
+                              SupplierRepository supplierRepository,
+                              ChartOfAccountRepository accountRepository,
+                              GstCalculationService calculationService,
+                              DoubleEntryAccountingEngine accountingEngine,
+                              AccountingPeriodService periodService,
+                              GstReturnPeriodService returnPeriodService,
+                              AuditLogService auditLogService,
+                              @Autowired(required = false) GstInventoryIntegrationService inventoryIntegrationService) {
         this.documentRepository = documentRepository;
         this.lineRepository = lineRepository;
         this.sequenceRepository = sequenceRepository;
@@ -78,6 +101,7 @@ public class GstDocumentService {
         this.periodService = periodService;
         this.returnPeriodService = returnPeriodService;
         this.auditLogService = auditLogService;
+        this.inventoryIntegrationService = inventoryIntegrationService;
     }
 
     @Transactional(readOnly = true)
@@ -119,7 +143,10 @@ public class GstDocumentService {
         String normalizedSearch = (search == null || search.isBlank()) ? "" : search.trim().toLowerCase(Locale.ROOT);
         Page<GstDocument> result = documentRepository.findFiltered(
                 organizationId, documentType, status, partyId, startDate, endDate, normalizedSearch, PageRequest.of(safePage, safeSize));
-        List<GstDocumentResponse> items = result.getContent().stream().map(this::toResponse).toList();
+        List<GstDocumentResponse> items = result.getContent().stream().map(this::toBaseResponse).toList();
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.enrichResponses(organizationId, items);
+        }
         return new PaginatedResponse<>(
                 items,
                 result.getNumber(),
@@ -204,6 +231,10 @@ public class GstDocumentService {
         doc.setCreatedBy(actorUserId);
 
         applyCalculatedTotalsAndLines(doc, calc);
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.validateAndPrepareLines(
+                    organizationId, request.getDocumentType(), request.getLines(), doc.getLines());
+        }
         GstDocument saved = documentRepository.save(doc);
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_CREATED",
@@ -250,6 +281,10 @@ public class GstDocumentService {
 
         doc.clearLines();
         applyCalculatedTotalsAndLines(doc, calc);
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.validateAndPrepareLines(
+                    organizationId, request.getDocumentType(), request.getLines(), doc.getLines());
+        }
         GstDocument saved = documentRepository.save(doc);
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_UPDATED",
@@ -321,6 +356,10 @@ public class GstDocumentService {
         doc.setPostedAt(OffsetDateTime.now());
         doc.setJournalEntryId(jeResp.getId());
         GstDocument saved = documentRepository.save(doc);
+
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.handleDocumentPosted(organizationId, saved, lines, actorUserId, actorEmail);
+        }
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_POSTED",
                 "Posted " + saved.getDocumentType() + " " + saved.getDocumentNumber() + " -> JE " + jeResp.getEntryNumber());
@@ -416,6 +455,9 @@ public class GstDocumentService {
                 revLine.setSupplyCategory(origLine.getSupplyCategory() != null
                         ? origLine.getSupplyCategory()
                         : GstSupplyCategory.TAXABLE);
+                revLine.setItemId(origLine.getItemId());
+                revLine.setWarehouseId(origLine.getWarehouseId());
+                revLine.setUnitId(origLine.getUnitId());
                 reversal.addLine(revLine);
             }
         }
@@ -424,6 +466,10 @@ public class GstDocumentService {
         original.setStatus(GstDocumentStatus.REVERSED);
         original.setReversedByDocumentId(savedReversal.getId());
         documentRepository.save(original);
+
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.handleDocumentReversed(organizationId, original, reason, actorUserId, actorEmail);
+        }
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_REVERSED",
                 "Reversed " + original.getDocumentType() + " " + original.getDocumentNumber() + " -> " + revNumber);
@@ -767,6 +813,14 @@ public class GstDocumentService {
     }
 
     private GstDocumentResponse toResponse(GstDocument doc) {
+        GstDocumentResponse r = toBaseResponse(doc);
+        if (inventoryIntegrationService != null) {
+            inventoryIntegrationService.enrichResponses(doc.getOrganizationId(), List.of(r));
+        }
+        return r;
+    }
+
+    private GstDocumentResponse toBaseResponse(GstDocument doc) {
         GstDocumentResponse r = new GstDocumentResponse();
         r.setId(doc.getId());
         r.setOrganizationId(doc.getOrganizationId());
@@ -832,6 +886,9 @@ public class GstDocumentService {
         r.setAccountId(l.getAccountId());
         r.setItcEligible(l.isItcEligible());
         r.setSupplyCategory(l.getSupplyCategory() != null ? l.getSupplyCategory() : GstSupplyCategory.TAXABLE);
+        r.setItemId(l.getItemId());
+        r.setWarehouseId(l.getWarehouseId());
+        r.setUnitId(l.getUnitId());
         return r;
     }
 

@@ -31,6 +31,7 @@ public class InventoryMovementService {
     private static final String SOURCE_MANUAL_ISSUE_ACCT = "MANUAL_ISSUE_ACCT";
     private static final String SOURCE_MANUAL_TRANSFER = "MANUAL_TRANSFER";
     private static final String SOURCE_ADJ_PREFIX = "ADJ_";
+    public static final String SOURCE_GST_DOCUMENT = "GST_DOCUMENT";
 
     private final InventoryStockMovementRepository movementRepository;
     private final InventoryStockMovementLineRepository lineRepository;
@@ -338,6 +339,102 @@ public class InventoryMovementService {
     }
 
     @Transactional
+    public InventoryStockMovement postGstPurchaseReceipt(UUID organizationId, UUID docId, String docNumber,
+                                                         LocalDate docDate, List<GstReceiptLineInput> inputs,
+                                                         UUID actorUserId, String actorEmail) {
+        if (inputs == null || inputs.isEmpty()) {
+            throw new IllegalArgumentException("At least one stock line is required for GST purchase receipt");
+        }
+        InventoryStockMovement mov = buildDraftHeader(
+                organizationId, InventoryMovementType.PURCHASE_RECEIPT, SOURCE_GST_DOCUMENT, docId,
+                docDate, "GST Purchase Bill " + docNumber, actorUserId);
+        mov = movementRepository.save(mov);
+
+        List<InventoryStockMovementLine> lines = new ArrayList<>();
+        int lineNum = 1;
+        for (GstReceiptLineInput in : inputs) {
+            InventoryItem item = validateActiveStockItem(organizationId, in.itemId());
+            validateActiveWarehouse(organizationId, in.warehouseId());
+            UUID effectiveUnitId = in.unitId() != null ? in.unitId() : item.getBaseUnitId();
+            BigDecimal baseQty = convertToBaseUnit(organizationId, in.quantity(), effectiveUnitId, item.getBaseUnitId());
+            BigDecimal totalVal = in.totalAssetValue().setScale(4, RoundingMode.HALF_UP);
+            BigDecimal unitCost = totalVal.divide(baseQty, 4, RoundingMode.HALF_UP);
+
+            InventoryStockMovementLine line = new InventoryStockMovementLine();
+            line.setOrganizationId(organizationId);
+            line.setMovementId(mov.getId());
+            line.setLineNumber(lineNum++);
+            line.setItemId(item.getId());
+            line.setWarehouseId(in.warehouseId());
+            line.setDirection(InventoryMovementDirection.IN);
+            line.setQuantity(baseQty);
+            line.setUnitCost(unitCost);
+            line.setTotalValue(totalVal);
+            line.setSourceLineId(in.sourceLineId());
+            lines.add(lineRepository.save(line));
+        }
+
+        return postMovementEntity(organizationId, mov, lines, actorUserId, actorEmail);
+    }
+
+    @Transactional
+    public GstSalesIssueResult postGstSalesIssue(UUID organizationId, UUID docId, String docNumber,
+                                                   LocalDate docDate, List<GstIssueLineInput> inputs,
+                                                   UUID actorUserId, String actorEmail) {
+        if (inputs == null || inputs.isEmpty()) {
+            throw new IllegalArgumentException("At least one stock line is required for GST sales issue");
+        }
+        InventoryStockMovement mov = buildDraftHeader(
+                organizationId, InventoryMovementType.SALES_ISSUE, SOURCE_GST_DOCUMENT, docId,
+                docDate, "GST Sales Invoice " + docNumber, actorUserId);
+        mov = movementRepository.save(mov);
+
+        List<InventoryStockMovementLine> lines = new ArrayList<>();
+        Map<UUID, InventoryItem> itemsById = new HashMap<>();
+        int lineNum = 1;
+        for (GstIssueLineInput in : inputs) {
+            InventoryItem item = itemsById.computeIfAbsent(in.itemId(), id -> validateActiveStockItem(organizationId, id));
+            validateActiveWarehouse(organizationId, in.warehouseId());
+            UUID effectiveUnitId = in.unitId() != null ? in.unitId() : item.getBaseUnitId();
+            BigDecimal baseQty = convertToBaseUnit(organizationId, in.quantity(), effectiveUnitId, item.getBaseUnitId());
+
+            InventoryStockMovementLine line = new InventoryStockMovementLine();
+            line.setOrganizationId(organizationId);
+            line.setMovementId(mov.getId());
+            line.setLineNumber(lineNum++);
+            line.setItemId(item.getId());
+            line.setWarehouseId(in.warehouseId());
+            line.setDirection(InventoryMovementDirection.OUT);
+            line.setQuantity(baseQty);
+            line.setUnitCost(BigDecimal.ZERO);
+            line.setTotalValue(BigDecimal.ZERO);
+            line.setSourceLineId(in.sourceLineId());
+            lines.add(lineRepository.save(line));
+        }
+
+        InventoryStockMovement posted = postMovementEntity(organizationId, mov, lines, actorUserId, actorEmail);
+        InventorySettings settings = loadSettings(organizationId);
+        List<GstCostedIssueLine> costedLines = new ArrayList<>();
+        for (InventoryStockMovementLine line : lines) {
+            if (line.getTotalValue() != null && line.getTotalValue().compareTo(BigDecimal.ZERO) > 0) {
+                InventoryItem item = itemsById.get(line.getItemId());
+                UUID invAcc = resolveInventoryAccount(organizationId, item, settings);
+                UUID cogsAcc = resolveCogsAccount(organizationId, item, settings);
+                costedLines.add(new GstCostedIssueLine(item.getId(), item.getName(), invAcc, cogsAcc, line.getTotalValue()));
+            }
+        }
+        return new GstSalesIssueResult(posted, costedLines);
+    }
+
+    @Transactional
+    public void attachGstCogsJournal(UUID organizationId, UUID movementId, UUID journalEntryId) {
+        InventoryStockMovement mov = movementRepository.findByIdAndOrganizationIdForUpdate(movementId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Stock movement not found"));
+        mov.setJournalEntryId(journalEntryId);
+        movementRepository.save(mov);
+    }
+
+    @Transactional
     public StockMovementResponse reverseMovement(UUID organizationId, UUID id, String reason,
                                                  UUID actorUserId, String actorEmail) {
         InventoryStockMovement orig = movementRepository.findByIdAndOrganizationIdForUpdate(id, organizationId)
@@ -454,6 +551,13 @@ public class InventoryMovementService {
     private StockMovementResponse postMovementInternal(UUID organizationId, InventoryStockMovement mov,
                                                        List<InventoryStockMovementLine> lines,
                                                        UUID actorUserId, String actorEmail) {
+        InventoryStockMovement posted = postMovementEntity(organizationId, mov, lines, actorUserId, actorEmail);
+        return toResponse(organizationId, posted, true);
+    }
+
+    private InventoryStockMovement postMovementEntity(UUID organizationId, InventoryStockMovement mov,
+                                                        List<InventoryStockMovementLine> lines,
+                                                        UUID actorUserId, String actorEmail) {
         if (lines == null || lines.isEmpty()) {
             throw new IllegalStateException("Stock movement has no lines to post");
         }
@@ -482,7 +586,8 @@ public class InventoryMovementService {
             InventoryStockBalance bal = lockedBalances.get(new BalanceKey(line.getItemId(), line.getWarehouseId()));
 
             if (line.getDirection() == InventoryMovementDirection.OUT) {
-                BigDecimal issueValue = processOutboundLine(organizationId, settings, bal, line, transferredLayersByOutLineId);
+                boolean requirePositiveStock = SOURCE_GST_DOCUMENT.equals(mov.getSourceType());
+                BigDecimal issueValue = processOutboundLine(organizationId, settings, bal, line, transferredLayersByOutLineId, requirePositiveStock);
                 balanceRepository.save(bal);
                 lineRepository.save(line);
 
@@ -581,14 +686,15 @@ public class InventoryMovementService {
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "INVENTORY_MOVEMENT_POSTED",
                 "Posted " + mov.getMovementType() + " " + mov.getMovementNumber());
-        return toResponse(organizationId, mov, true);
+        return mov;
     }
 
     private BigDecimal processOutboundLine(UUID organizationId, InventorySettings settings,
                                            InventoryStockBalance bal, InventoryStockMovementLine line,
-                                           Map<UUID, List<InventoryCostLayer>> transferSlices) {
+                                           Map<UUID, List<InventoryCostLayer>> transferSlices,
+                                           boolean requirePositiveStock) {
         BigDecimal qty = line.getQuantity();
-        if (!settings.isAllowNegativeStock() && bal.getQuantityOnHand().compareTo(qty) < 0) {
+        if ((requirePositiveStock || !settings.isAllowNegativeStock()) && bal.getQuantityOnHand().compareTo(qty) < 0) {
             throw new IllegalStateException("Insufficient stock on hand in warehouse (available: "
                     + bal.getQuantityOnHand() + ", requested: " + qty + ")");
         }
@@ -874,4 +980,15 @@ public class InventoryMovementService {
     }
 
     private record BalanceKey(UUID itemId, UUID warehouseId) {}
+
+    public record GstReceiptLineInput(UUID sourceLineId, UUID itemId, UUID warehouseId, UUID unitId,
+                                      BigDecimal quantity, BigDecimal totalAssetValue) {}
+
+    public record GstIssueLineInput(UUID sourceLineId, UUID itemId, UUID warehouseId, UUID unitId,
+                                    BigDecimal quantity) {}
+
+    public record GstCostedIssueLine(UUID itemId, String itemName, UUID inventoryAccountId,
+                                     UUID cogsAccountId, BigDecimal totalCost) {}
+
+    public record GstSalesIssueResult(InventoryStockMovement movement, List<GstCostedIssueLine> costedLines) {}
 }
