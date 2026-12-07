@@ -129,6 +129,10 @@ export interface GstDocumentLineRequest {
   accountId: string;
   itcEligible?: boolean;
   supplyCategory?: GstSupplyCategory;
+  itemId?: string | null;
+  warehouseId?: string | null;
+  unitId?: string | null;
+  originalDocumentLineId?: string | null;
 }
 
 export interface GstDocumentRequest {
@@ -165,6 +169,14 @@ export interface GstDocumentLineResponse {
   accountId: string;
   itcEligible: boolean;
   supplyCategory?: GstSupplyCategory;
+  itemId?: string | null;
+  itemSku?: string | null;
+  itemName?: string | null;
+  warehouseId?: string | null;
+  warehouseCode?: string | null;
+  unitId?: string | null;
+  unitCode?: string | null;
+  originalDocumentLineId?: string | null;
 }
 
 export interface GstDocumentResponse {
@@ -189,6 +201,8 @@ export interface GstDocumentResponse {
   financialYearId?: string | null;
   accountingPeriodId?: string | null;
   journalEntryId?: string | null;
+  stockMovementId?: string | null;
+  cogsJournalEntryId?: string | null;
   subtotalAmount: number;
   discountTotal: number;
   taxableTotal: number;
@@ -238,6 +252,33 @@ export interface GstOriginalDocumentOption {
   partyName: string;
   documentDate: string;
   grandTotal: number;
+}
+
+export interface GstReturnableLineResponse {
+  originalDocumentLineId: string;
+  lineNumber: number;
+  description: string;
+  hsnSacCode?: string | null;
+  itemId?: string | null;
+  itemSku?: string | null;
+  itemName?: string | null;
+  itemType?: string | null;
+  warehouseId?: string | null;
+  warehouseCode?: string | null;
+  unitId?: string | null;
+  unitCode?: string | null;
+  originalQuantity: number;
+  returnedQuantity: number;
+  remainingReturnableQuantity: number;
+  unitPrice: number;
+  discount: number;
+  taxRateId?: string | null;
+  taxRatePercent: number;
+  cessPercent: number;
+  accountId: string;
+  itcEligible: boolean;
+  supplyCategory?: GstSupplyCategory;
+  originalIssueUnitCost?: number | null;
 }
 
 export interface PaginatedGstOriginalDocuments {

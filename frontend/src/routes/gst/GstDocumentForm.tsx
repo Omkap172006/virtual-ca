@@ -9,6 +9,7 @@ import {
   GstDocumentType,
   GstHsnSacCode,
   GstOriginalDocumentOption,
+  GstReturnableLineResponse,
   GstSupplyCategory,
   GstTaxRate,
   PaginatedGstOriginalDocuments,
@@ -30,6 +31,7 @@ interface GstDocumentFormProps {
     size?: number;
   }) => Promise<PaginatedGstOriginalDocuments>;
   onFetchDocumentById?: (id: string) => Promise<GstDocumentResponse>;
+  onFetchReturnableLines?: (originalDocumentId: string, excludeDocumentId?: string) => Promise<GstReturnableLineResponse[]>;
   orgStateCode?: string;
   onCalculatePreview: (payload: GstDocumentRequest) => Promise<GstCalculationResponse>;
   onSaveDraft: (payload: GstDocumentRequest) => Promise<void>;
@@ -86,6 +88,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   hsnCodes,
   onFetchEligibleOriginals,
   onFetchDocumentById,
+  onFetchReturnableLines,
   orgStateCode = '',
   onCalculatePreview,
   onSaveDraft,
@@ -125,6 +128,10 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
         accountId: l.accountId,
         itcEligible: l.itcEligible,
         supplyCategory: l.supplyCategory || 'TAXABLE',
+        itemId: l.itemId || null,
+        warehouseId: l.warehouseId || null,
+        unitId: l.unitId || null,
+        originalDocumentLineId: l.originalDocumentLineId || null,
       }));
     }
     return [createEmptyLine(accounts[0]?.id || '')];
@@ -143,6 +150,10 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   const [origError, setOrigError] = useState<string | null>(null);
   const [preservedOrigOption, setPreservedOrigOption] = useState<GstOriginalDocumentOption | null>(null);
 
+  const [returnableLines, setReturnableLines] = useState<GstReturnableLineResponse[]>([]);
+  const [returnableLoading, setReturnableLoading] = useState(false);
+  const [returnableError, setReturnableError] = useState<string | null>(null);
+
   useEffect(() => {
     setPreview(null);
   }, [documentType, documentDate, partyId, supplierStateCode, placeOfSupplyStateCode, lines]);
@@ -159,6 +170,39 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
   const activeAccounts = useMemo(() => accounts.filter((a) => a.isActive !== false), [accounts]);
 
   const isNoteType = isCreditOrDebitNote(documentType);
+  const isCreditNote = documentType === 'PURCHASE_CREDIT_NOTE' || documentType === 'SALES_CREDIT_NOTE';
+
+  useEffect(() => {
+    if (!isCreditNote || !originalDocumentId || !onFetchReturnableLines) {
+      setReturnableLines([]);
+      setReturnableError(null);
+      setReturnableLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setReturnableLoading(true);
+    setReturnableError(null);
+    onFetchReturnableLines(originalDocumentId, initialDocument?.id)
+      .then((res) => {
+        if (cancelled) return;
+        setReturnableLines(Array.isArray(res) ? res : []);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setReturnableLines([]);
+        setReturnableError(
+          err instanceof Error
+            ? err.message
+            : t('gstDocs.origIneligibleError', 'Original document is no longer eligible')
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setReturnableLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCreditNote, originalDocumentId, initialDocument?.id, onFetchReturnableLines, t]);
 
   useEffect(() => {
     if (!isNoteType) {
@@ -254,6 +298,8 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     setOrigSearch('');
     setOrigPage(0);
     setPreservedOrigOption(null);
+    setReturnableLines([]);
+    setReturnableError(null);
     if (isSalesType(nextType)) {
       setReverseCharge(false);
       if (orgStateCode) setSupplierStateCode(orgStateCode);
@@ -279,6 +325,40 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
     }
   };
 
+  const handleOriginalDocChange = (nextOrigId: string) => {
+    setOriginalDocumentId(nextOrigId);
+    if (nextOrigId && !partyId) {
+      const matched = eligibleOriginalDocs.find((d) => d.id === nextOrigId);
+      if (matched?.partyId) {
+        handlePartyChange(matched.partyId);
+      }
+    }
+  };
+
+  const handleAddReturnLine = (rl: GstReturnableLineResponse) => {
+    if (Number(rl.remainingReturnableQuantity) <= 0) return;
+    const newLine: GstDocumentLineRequest = {
+      description: rl.description,
+      hsnSacCode: rl.hsnSacCode || '',
+      quantity: Number(rl.remainingReturnableQuantity),
+      unitPrice: Number(rl.unitPrice),
+      discountAmount: Number(rl.discount || 0),
+      taxRateId: rl.taxRateId || null,
+      accountId: rl.accountId,
+      itcEligible: rl.itcEligible,
+      supplyCategory: rl.supplyCategory || 'TAXABLE',
+      itemId: rl.itemId || null,
+      warehouseId: rl.warehouseId || null,
+      unitId: rl.unitId || null,
+      originalDocumentLineId: rl.originalDocumentLineId,
+    };
+    setLines((prev) => {
+      const isSingleEmpty =
+        prev.length === 1 && !prev[0].description.trim() && !prev[0].originalDocumentLineId;
+      return isSingleEmpty ? [newLine] : [...prev, newLine];
+    });
+  };
+
   const buildPayload = (): GstDocumentRequest => ({
     documentType,
     documentDate,
@@ -299,6 +379,10 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       accountId: l.accountId,
       itcEligible: salesSide ? true : l.itcEligible !== false,
       supplyCategory: l.supplyCategory || 'TAXABLE',
+      itemId: l.itemId || null,
+      warehouseId: l.warehouseId || null,
+      unitId: l.unitId || null,
+      originalDocumentLineId: l.originalDocumentLineId || null,
     })),
   });
 
@@ -312,6 +396,17 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
       if (!l.accountId) return `Line ${i + 1}: ledger account is required.`;
       if (Number(l.quantity) <= 0) return `Line ${i + 1}: quantity must be greater than zero.`;
       if (Number(l.unitPrice) < 0) return `Line ${i + 1}: unit price cannot be negative.`;
+      if (l.originalDocumentLineId) {
+        const matchedRl = returnableLines.find(
+          (rl) => rl.originalDocumentLineId === l.originalDocumentLineId
+        );
+        if (matchedRl && Number(l.quantity) > Number(matchedRl.remainingReturnableQuantity)) {
+          return t(
+            'gstDocs.qtyExceedsRemaining',
+            `Line ${i + 1}: return quantity exceeds remaining returnable quantity (${matchedRl.remainingReturnableQuantity})`
+          );
+        }
+      }
     }
     return null;
   };
@@ -451,7 +546,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                 aria-label={t('gstDocs.searchOriginalPlaceholder', 'Search original document # or party...')}
                 style={{ marginBottom: '6px' }}
               />
-              <select id="doc-orig" value={originalDocumentId} onChange={(e) => setOriginalDocumentId(e.target.value)}>
+              <select id="doc-orig" value={originalDocumentId} onChange={(e) => handleOriginalDocChange(e.target.value)}>
                 <option value="">{t('none', 'None')}</option>
                 {eligibleOriginalDocs.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -507,6 +602,97 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
           )}
         </div>
 
+        {isCreditNote && originalDocumentId && onFetchReturnableLines && (
+          <div
+            style={{
+              marginTop: '14px',
+              marginBottom: '14px',
+              padding: '12px',
+              background: '#fffaf5',
+              border: '1px solid #fed7aa',
+              borderRadius: '8px',
+            }}
+          >
+            <h4 style={{ margin: '0 0 8px', color: '#9a3412' }}>
+              {t('gstDocs.selectOriginalLine', 'Select Original Line to Return')}
+            </h4>
+            {returnableLoading && (
+              <div style={{ color: '#666' }}>{t('gstDocs.loadingReturnable', 'Loading returnable lines...')}</div>
+            )}
+            {returnableError && (
+              <div className="message error" role="alert">
+                {returnableError}
+              </div>
+            )}
+            {!returnableLoading && !returnableError && returnableLines.length === 0 && (
+              <div style={{ color: '#666' }}>{t('gstDocs.noReturnableLines', 'No returnable lines available.')}</div>
+            )}
+            {!returnableLoading && returnableLines.length > 0 && (
+              <div className="table-responsive">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>{t('gstDocs.description', 'Description')}</th>
+                      <th>{t('gstDocs.item', 'Item')}</th>
+                      <th>{t('gstDocs.warehouse', 'Warehouse')}</th>
+                      <th>{t('gstDocs.unit', 'Unit')}</th>
+                      <th>{t('gstDocs.originalQty', 'Original Qty')}</th>
+                      <th>{t('gstDocs.returnedQty', 'Previously Returned')}</th>
+                      <th>{t('gstDocs.remainingQty', 'Remaining Qty')}</th>
+                      <th>{t('gstDocs.unitPrice', 'Unit Price')}</th>
+                      {documentType === 'SALES_CREDIT_NOTE' && (
+                        <th>{t('gstDocs.originalIssueCost', 'Original Issue Cost')}</th>
+                      )}
+                      <th>{t('gst.common.actions', 'Actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {returnableLines.map((rl) => {
+                      const exhausted = Number(rl.remainingReturnableQuantity) <= 0;
+                      return (
+                        <tr key={rl.originalDocumentLineId} style={exhausted ? { opacity: 0.6 } : undefined}>
+                          <td>{rl.lineNumber}</td>
+                          <td>{rl.description}</td>
+                          <td>{rl.itemSku ? `${rl.itemSku} (${rl.itemName || ''})` : '—'}</td>
+                          <td>{rl.warehouseCode || '—'}</td>
+                          <td>{rl.unitCode || '—'}</td>
+                          <td>{rl.originalQuantity}</td>
+                          <td>{rl.returnedQuantity}</td>
+                          <td><strong>{rl.remainingReturnableQuantity}</strong></td>
+                          <td>₹{Number(rl.unitPrice).toFixed(2)}</td>
+                          {documentType === 'SALES_CREDIT_NOTE' && (
+                            <td>
+                              {rl.originalIssueUnitCost != null
+                                ? `₹${Number(rl.originalIssueUnitCost).toFixed(2)}`
+                                : '—'}
+                            </td>
+                          )}
+                          <td>
+                            {exhausted ? (
+                              <span className="badge badge-reversed">
+                                {t('gstDocs.fullyReturned', 'Fully Returned')}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-primary btn-sm"
+                                onClick={() => handleAddReturnLine(rl)}
+                              >
+                                {t('gstDocs.addReturnLine', '+ Add Return Line')}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 8px' }}>
           <h4 style={{ margin: 0 }}>{t('gstDocs.lines', 'Line Items')}</h4>
           <button
@@ -535,7 +721,13 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
               </tr>
             </thead>
             <tbody>
-              {lines.map((line, idx) => (
+              {lines.map((line, idx) => {
+                const matchedRl = line.originalDocumentLineId
+                  ? returnableLines.find((rl) => rl.originalDocumentLineId === line.originalDocumentLineId)
+                  : undefined;
+                const lockPurchaseValuation =
+                  documentType === 'PURCHASE_CREDIT_NOTE' && Boolean(line.itemId && line.originalDocumentLineId);
+                return (
                 <tr key={idx}>
                   <td>
                     <select
@@ -559,6 +751,14 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       onChange={(e) => updateLine(idx, { description: e.target.value })}
                       required
                     />
+                    {line.originalDocumentLineId && (
+                      <small style={{ display: 'block', color: '#9a3412', marginTop: '2px' }}>
+                        {matchedRl?.itemSku ? `${matchedRl.itemSku}` : ''}
+                        {matchedRl?.warehouseCode ? ` • ${matchedRl.warehouseCode}` : ''}
+                        {matchedRl?.unitCode ? ` • ${matchedRl.unitCode}` : ''}
+                        {matchedRl ? ` • ${t('gstDocs.remainingQty', 'Remaining Qty')}: ${matchedRl.remainingReturnableQuantity}` : ''}
+                      </small>
+                    )}
                   </td>
                   <td>
                     <input
@@ -566,6 +766,7 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       type="number"
                       step="0.01"
                       min="0.01"
+                      max={matchedRl ? Number(matchedRl.remainingReturnableQuantity) : undefined}
                       value={line.quantity}
                       onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                       style={{ width: '80px' }}
@@ -578,8 +779,10 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       step="0.01"
                       min="0"
                       value={line.unitPrice}
+                      readOnly={lockPurchaseValuation}
+                      title={lockPurchaseValuation ? 'Fixed to original purchase valuation' : undefined}
                       onChange={(e) => updateLine(idx, { unitPrice: Number(e.target.value) })}
-                      style={{ width: '100px' }}
+                      style={{ width: '100px', background: lockPurchaseValuation ? '#f8fafc' : undefined }}
                     />
                   </td>
                   <td>
@@ -589,8 +792,10 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                       step="0.01"
                       min="0"
                       value={line.discountAmount || 0}
+                      readOnly={lockPurchaseValuation}
+                      title={lockPurchaseValuation ? 'Fixed to original purchase valuation' : undefined}
                       onChange={(e) => updateLine(idx, { discountAmount: Number(e.target.value) })}
-                      style={{ width: '90px' }}
+                      style={{ width: '90px', background: lockPurchaseValuation ? '#f8fafc' : undefined }}
                     />
                   </td>
                   <td>
@@ -664,7 +869,8 @@ export const GstDocumentForm: React.FC<GstDocumentFormProps> = ({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

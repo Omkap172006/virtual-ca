@@ -76,6 +76,12 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
         {doc.journalEntryId && (
           <div><strong>{t('gstDocs.journalRef', 'Journal Entry ID')}:</strong> <code>{doc.journalEntryId}</code></div>
         )}
+        {doc.stockMovementId && (
+          <div><strong>{t('gstDocs.stockMovementRef', 'Stock Movement ID')}:</strong> <code>{doc.stockMovementId}</code></div>
+        )}
+        {doc.cogsJournalEntryId && (
+          <div><strong>{t('gstDocs.cogsJournalRef', 'COGS Journal ID')}:</strong> <code>{doc.cogsJournalEntryId}</code></div>
+        )}
         {doc.originalDocumentId && (
           <div>
             <strong>{t('gstDocs.originalDoc', 'Original Document')}:</strong>{' '}
@@ -112,7 +118,17 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
             {doc.lines.map((line) => (
               <tr key={line.lineNumber}>
                 <td>{line.lineNumber}</td>
-                <td>{line.description}</td>
+                <td>
+                  {line.description}
+                  {(line.itemSku || line.warehouseCode || line.unitCode || line.originalDocumentLineId) && (
+                    <div style={{ fontSize: '0.82em', color: '#64748b', marginTop: '2px' }}>
+                      {line.itemSku ? `${line.itemSku}${line.itemName ? ` (${line.itemName})` : ''}` : ''}
+                      {line.warehouseCode ? ` • ${t('gstDocs.warehouse', 'Warehouse')}: ${line.warehouseCode}` : ''}
+                      {line.unitCode ? ` • ${t('gstDocs.unit', 'Unit')}: ${line.unitCode}` : ''}
+                      {line.originalDocumentLineId ? ` • Orig: ${line.originalDocumentLineId}` : ''}
+                    </div>
+                  )}
+                </td>
                 <td>{line.hsnSacCode || '—'}</td>
                 <td>{t(`gstDocs.supplyCategories.${line.supplyCategory || 'TAXABLE'}`, line.supplyCategory || 'TAXABLE')}</td>
                 <td>{line.quantity}</td>

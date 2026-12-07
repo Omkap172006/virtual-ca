@@ -5,6 +5,8 @@ import com.virtualca.dto.accounting.JournalEntryResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
 import com.virtualca.dto.gst.GstDocumentRequest;
 import com.virtualca.dto.gst.GstDocumentResponse;
+import com.virtualca.dto.gst.GstReturnableLineResponse;
+import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.AccountType;
 import com.virtualca.model.accounting.ChartOfAccount;
 import com.virtualca.model.accounting.Customer;
@@ -356,6 +358,31 @@ class GstCreditNoteInventoryIntegrationTest {
                     }
                     return out;
                 });
+        when(lineRepo.findActiveCreditNoteLinesByOriginalLineIds(eq(orgId), anyList(), anyList(), anyList(), any()))
+                .thenAnswer(inv -> {
+                    List<UUID> origLineIds = inv.getArgument(1);
+                    List<GstDocumentType> types = inv.getArgument(2);
+                    List<GstDocumentStatus> excl = inv.getArgument(3);
+                    UUID exclDocId = inv.getArgument(4);
+                    List<GstDocumentLine> out = new ArrayList<>();
+                    for (GstDocument d : docs.values()) {
+                        if (!types.contains(d.getDocumentType()) || excl.contains(d.getStatus())) continue;
+                        if (d.getReversalOfDocumentId() != null) continue;
+                        if (exclDocId != null && exclDocId.equals(d.getId())) continue;
+                        if (d.getLines() == null) continue;
+                        for (GstDocumentLine l : d.getLines()) {
+                            if (l.getOriginalDocumentLineId() != null && origLineIds.contains(l.getOriginalDocumentLineId())) {
+                                out.add(l);
+                            }
+                        }
+                    }
+                    return out;
+                });
+        when(itemRepo.findAllById(anyIterable())).thenReturn(List.of(stockItem));
+        when(whRepo.findAllById(anyIterable())).thenAnswer(inv ->
+                whRepo.findByIdAndOrganizationId(whDefaultId, orgId).map(List::of).orElse(List.of()));
+        when(unitRepo.findByOrganizationIdOrderByCodeAsc(orgId)).thenAnswer(inv ->
+                unitRepo.findByIdAndOrganizationId(pcsId, orgId).map(List::of).orElse(List.of()));
 
         when(movRepo.save(any(InventoryStockMovement.class))).thenAnswer(inv -> {
             InventoryStockMovement m = inv.getArgument(0);
@@ -717,6 +744,44 @@ class GstCreditNoteInventoryIntegrationTest {
         assertEquals(pcn.getStockMovementId(), secondCall.getStockMovementId());
         assertEquals(movCount, movements.size());
         assertEquals(jeCount, postedJournals.size());
+    }
+
+    @Test
+    void returnableLines_tracksPartialFullCancelledDraftExclusionAndCrossOrg() {
+        GstDocumentResponse bill = postPurchase(LocalDate.of(2026, 4, 1), new BigDecimal("10"), new BigDecimal("100"), true);
+        UUID origBillLineId = bill.getLines().get(0).getId();
+
+        // Post partial return of 4 pcs, plus create a DRAFT of 2 pcs
+        postPurchaseCreditNote(LocalDate.of(2026, 4, 2), bill.getId(), origBillLineId,
+                new BigDecimal("4"), new BigDecimal("100"), pcsId, true);
+        GstDocumentResponse draftPcn = gstDocumentService.createDocument(orgId,
+                buildPurchaseCreditNoteRequest(LocalDate.of(2026, 4, 3), bill.getId(), origBillLineId,
+                        new BigDecimal("2"), new BigDecimal("100"), pcsId, true),
+                actorId, "ca@test.com");
+
+        // Without excludeDocumentId: 4 + 2 = 6 returned, 4 remaining
+        List<GstReturnableLineResponse> withoutExcl = gstDocumentService.getReturnableLines(orgId, bill.getId(), null);
+        assertEquals(1, withoutExcl.size());
+        assertEquals(0, new BigDecimal("10").compareTo(withoutExcl.get(0).getOriginalQuantity()));
+        assertEquals(0, new BigDecimal("6").compareTo(withoutExcl.get(0).getReturnedQuantity()));
+        assertEquals(0, new BigDecimal("4").compareTo(withoutExcl.get(0).getRemainingReturnableQuantity()));
+        assertNull(withoutExcl.get(0).getOriginalIssueUnitCost());
+
+        // With excludeDocumentId = draftPcn: only 4 returned, 6 remaining
+        List<GstReturnableLineResponse> withExcl = gstDocumentService.getReturnableLines(orgId, bill.getId(), draftPcn.getId());
+        assertEquals(0, new BigDecimal("4").compareTo(withExcl.get(0).getReturnedQuantity()));
+        assertEquals(0, new BigDecimal("6").compareTo(withExcl.get(0).getRemainingReturnableQuantity()));
+
+        // Cross-org rejected & wrong document type (PCN as original) rejected
+        assertThrows(ResourceNotFoundException.class,
+                () -> gstDocumentService.getReturnableLines(UUID.randomUUID(), bill.getId(), null));
+        assertThrows(IllegalStateException.class,
+                () -> gstDocumentService.getReturnableLines(orgId, draftPcn.getId(), null));
+
+        // Sales invoice exposes originalIssueUnitCost
+        GstDocumentResponse sale = postSale(LocalDate.of(2026, 4, 4), new BigDecimal("3"), new BigDecimal("200"));
+        List<GstReturnableLineResponse> saleLines = gstDocumentService.getReturnableLines(orgId, sale.getId(), null);
+        assertEquals(0, new BigDecimal("100.0000").compareTo(saleLines.get(0).getOriginalIssueUnitCost()));
     }
 
     private GstDocumentResponse postPurchase(LocalDate date, BigDecimal qty, BigDecimal price, boolean itcEligible) {

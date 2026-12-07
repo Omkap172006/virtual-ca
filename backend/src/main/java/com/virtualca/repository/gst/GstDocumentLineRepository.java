@@ -32,4 +32,21 @@ public interface GstDocumentLineRepository extends JpaRepository<GstDocumentLine
             @Param("creditNoteTypes") List<GstDocumentType> creditNoteTypes,
             @Param("excludedStatuses") List<GstDocumentStatus> excludedStatuses,
             @Param("excludeDocId") UUID excludeDocumentId);
+
+    @Query("""
+            SELECT l FROM GstDocumentLine l
+            JOIN l.document d
+            WHERE d.organizationId = :orgId
+              AND l.originalDocumentLineId IN :origLineIds
+              AND d.documentType IN :creditNoteTypes
+              AND d.status NOT IN :excludedStatuses
+              AND d.reversalOfDocumentId IS NULL
+              AND (:excludeDocId IS NULL OR d.id <> :excludeDocId)
+            """)
+    List<GstDocumentLine> findActiveCreditNoteLinesByOriginalLineIds(
+            @Param("orgId") UUID organizationId,
+            @Param("origLineIds") List<UUID> originalDocumentLineIds,
+            @Param("creditNoteTypes") List<GstDocumentType> creditNoteTypes,
+            @Param("excludedStatuses") List<GstDocumentStatus> excludedStatuses,
+            @Param("excludeDocId") UUID excludeDocumentId);
 }

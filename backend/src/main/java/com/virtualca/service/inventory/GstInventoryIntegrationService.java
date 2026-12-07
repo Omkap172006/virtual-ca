@@ -6,6 +6,7 @@ import com.virtualca.dto.accounting.JournalEntryResponse;
 import com.virtualca.dto.gst.GstDocumentLineRequest;
 import com.virtualca.dto.gst.GstDocumentLineResponse;
 import com.virtualca.dto.gst.GstDocumentResponse;
+import com.virtualca.dto.gst.GstReturnableLineResponse;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.AccountType;
 import com.virtualca.model.accounting.ChartOfAccount;
@@ -20,6 +21,7 @@ import com.virtualca.model.inventory.InventoryMovementType;
 import com.virtualca.model.inventory.InventoryStockMovement;
 import com.virtualca.model.inventory.InventoryStockMovementLine;
 import com.virtualca.model.inventory.InventoryUnit;
+import com.virtualca.model.inventory.InventoryUnitConversion;
 import com.virtualca.model.inventory.InventoryWarehouse;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
 import com.virtualca.repository.gst.GstDocumentLineRepository;
@@ -36,6 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -303,6 +306,163 @@ public class GstInventoryIntegrationService {
         if (linked.isPresent() && linked.get().getStatus() == InventoryMovementStatus.POSTED) {
             movementService.reverseMovement(organizationId, linked.get().getId(), reason, actorUserId, actorEmail);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<GstReturnableLineResponse> getReturnableLines(UUID organizationId,
+                                                            GstDocument origDoc,
+                                                            List<GstDocumentLine> origLines,
+                                                            UUID excludeDocumentId) {
+        if (origLines == null || origLines.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> origLineIds = origLines.stream().map(GstDocumentLine::getId).toList();
+        List<GstDocumentLine> activeCreditLines = documentLineRepository.findActiveCreditNoteLinesByOriginalLineIds(
+                organizationId,
+                origLineIds,
+                List.of(GstDocumentType.PURCHASE_CREDIT_NOTE, GstDocumentType.SALES_CREDIT_NOTE),
+                List.of(GstDocumentStatus.CANCELLED, GstDocumentStatus.REVERSED),
+                excludeDocumentId);
+
+        Map<UUID, List<GstDocumentLine>> creditLinesByOrigId = new HashMap<>();
+        for (GstDocumentLine acl : activeCreditLines) {
+            creditLinesByOrigId.computeIfAbsent(acl.getOriginalDocumentLineId(), k -> new ArrayList<>()).add(acl);
+        }
+
+        // Batch-load original movement & lines (at most 2 queries)
+        Map<UUID, InventoryStockMovementLine> origMovLinesByDocLineId = new HashMap<>();
+        movementRepository.findByOrganizationIdAndSourceTypeAndSourceIdAndMovementTypeNot(
+                        organizationId,
+                        InventoryMovementService.SOURCE_GST_DOCUMENT,
+                        origDoc.getId(),
+                        InventoryMovementType.REVERSAL)
+                .filter(m -> m.getStatus() == InventoryMovementStatus.POSTED)
+                .ifPresent(origMov -> {
+                    for (InventoryStockMovementLine ml : movementLineRepository
+                            .findByOrganizationIdAndMovementIdOrderByLineNumberAsc(organizationId, origMov.getId())) {
+                        if (ml.getSourceLineId() != null) {
+                            origMovLinesByDocLineId.put(ml.getSourceLineId(), ml);
+                        }
+                    }
+                });
+
+        // Batch-load items, warehouses, units, and conversions
+        List<UUID> itemIds = origLines.stream().map(GstDocumentLine::getItemId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, InventoryItem> itemsById = new HashMap<>();
+        if (!itemIds.isEmpty()) {
+            for (InventoryItem item : itemRepository.findAllById(itemIds)) {
+                if (organizationId.equals(item.getOrganizationId())) {
+                    itemsById.put(item.getId(), item);
+                }
+            }
+        }
+        List<UUID> whIds = origLines.stream().map(GstDocumentLine::getWarehouseId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, InventoryWarehouse> whById = new HashMap<>();
+        if (!whIds.isEmpty()) {
+            for (InventoryWarehouse wh : warehouseRepository.findAllById(whIds)) {
+                if (organizationId.equals(wh.getOrganizationId())) {
+                    whById.put(wh.getId(), wh);
+                }
+            }
+        }
+        Map<UUID, InventoryUnit> unitsById = new HashMap<>();
+        for (InventoryUnit u : unitRepository.findByOrganizationIdOrderByCodeAsc(organizationId)) {
+            unitsById.put(u.getId(), u);
+        }
+        List<InventoryUnitConversion> conversions = conversionRepository.findByOrganizationIdOrderByCreatedAtAsc(organizationId);
+
+        List<GstReturnableLineResponse> out = new ArrayList<>();
+        for (GstDocumentLine origLine : origLines) {
+            GstReturnableLineResponse r = new GstReturnableLineResponse();
+            r.setOriginalDocumentLineId(origLine.getId());
+            r.setLineNumber(origLine.getLineNumber());
+            r.setDescription(origLine.getDescription());
+            r.setHsnSacCode(origLine.getHsnSacCode());
+            r.setItemId(origLine.getItemId());
+            r.setWarehouseId(origLine.getWarehouseId());
+            r.setUnitId(origLine.getUnitId());
+
+            InventoryItem item = origLine.getItemId() != null ? itemsById.get(origLine.getItemId()) : null;
+            if (item != null) {
+                r.setItemSku(item.getSku());
+                r.setItemName(item.getName());
+                r.setItemType(item.getItemType().name());
+            }
+            InventoryWarehouse wh = origLine.getWarehouseId() != null ? whById.get(origLine.getWarehouseId()) : null;
+            if (wh != null) {
+                r.setWarehouseCode(wh.getCode());
+            }
+            InventoryUnit unit = origLine.getUnitId() != null ? unitsById.get(origLine.getUnitId()) : null;
+            if (unit != null) {
+                r.setUnitCode(unit.getCode());
+            }
+
+            BigDecimal origQty = nz(origLine.getQuantity());
+            BigDecimal returnedQty = BigDecimal.ZERO;
+            List<GstDocumentLine> returnsForLine = creditLinesByOrigId.getOrDefault(origLine.getId(), List.of());
+            for (GstDocumentLine rl : returnsForLine) {
+                BigDecimal q = nz(rl.getQuantity());
+                if (item != null && origLine.getUnitId() != null && rl.getUnitId() != null
+                        && !origLine.getUnitId().equals(rl.getUnitId())) {
+                    BigDecimal inBase = convertToBaseUsingList(q, rl.getUnitId(), item.getBaseUnitId(), conversions);
+                    returnedQty = returnedQty.add(convertFromBaseUsingList(inBase, origLine.getUnitId(), item.getBaseUnitId(), conversions));
+                } else {
+                    returnedQty = returnedQty.add(q);
+                }
+            }
+            BigDecimal remaining = origQty.subtract(returnedQty).max(BigDecimal.ZERO);
+
+            r.setOriginalQuantity(origQty);
+            r.setReturnedQuantity(returnedQty);
+            r.setRemainingReturnableQuantity(remaining);
+            r.setUnitPrice(origLine.getUnitPrice());
+            r.setDiscount(origLine.getDiscountAmount());
+            r.setTaxRateId(origLine.getTaxRateId());
+            r.setTaxRatePercent(origLine.getTaxRatePercent());
+            r.setCessPercent(origLine.getCessPercent());
+            r.setAccountId(origLine.getAccountId());
+            r.setItcEligible(origLine.isItcEligible());
+            r.setSupplyCategory(origLine.getSupplyCategory() != null ? origLine.getSupplyCategory() : com.virtualca.model.gst.GstSupplyCategory.TAXABLE);
+
+            if (origDoc.getDocumentType() == GstDocumentType.SALES_INVOICE
+                    && item != null && item.getItemType() == InventoryItemType.STOCK) {
+                InventoryStockMovementLine origMovLine = origMovLinesByDocLineId.get(origLine.getId());
+                if (origMovLine != null) {
+                    r.setOriginalIssueUnitCost(origMovLine.getUnitCost());
+                }
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static BigDecimal convertToBaseUsingList(BigDecimal qty, UUID fromUnitId, UUID baseUnitId,
+                                                     List<InventoryUnitConversion> conversions) {
+        if (fromUnitId.equals(baseUnitId)) return qty.setScale(4, RoundingMode.HALF_UP);
+        for (InventoryUnitConversion c : conversions) {
+            if (c.getFromUnitId().equals(fromUnitId) && c.getToUnitId().equals(baseUnitId)) {
+                return qty.multiply(c.getConversionFactor()).setScale(4, RoundingMode.HALF_UP);
+            }
+            if (c.getFromUnitId().equals(baseUnitId) && c.getToUnitId().equals(fromUnitId)) {
+                return qty.divide(c.getConversionFactor(), 4, RoundingMode.HALF_UP);
+            }
+        }
+        return qty.setScale(4, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal convertFromBaseUsingList(BigDecimal baseQty, UUID targetUnitId, UUID baseUnitId,
+                                                       List<InventoryUnitConversion> conversions) {
+        if (targetUnitId.equals(baseUnitId)) return baseQty.setScale(4, RoundingMode.HALF_UP);
+        for (InventoryUnitConversion c : conversions) {
+            if (c.getFromUnitId().equals(targetUnitId) && c.getToUnitId().equals(baseUnitId)) {
+                return baseQty.divide(c.getConversionFactor(), 4, RoundingMode.HALF_UP);
+            }
+            if (c.getFromUnitId().equals(baseUnitId) && c.getToUnitId().equals(targetUnitId)) {
+                return baseQty.multiply(c.getConversionFactor()).setScale(4, RoundingMode.HALF_UP);
+            }
+        }
+        return baseQty.setScale(4, RoundingMode.HALF_UP);
     }
 
     @Transactional(readOnly = true)

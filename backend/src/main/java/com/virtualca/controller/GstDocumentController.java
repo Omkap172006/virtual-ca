@@ -5,6 +5,7 @@ import com.virtualca.dto.gst.GstCalculationResponse;
 import com.virtualca.dto.gst.GstDocumentRequest;
 import com.virtualca.dto.gst.GstDocumentResponse;
 import com.virtualca.dto.gst.GstOriginalDocumentOption;
+import com.virtualca.dto.gst.GstReturnableLineResponse;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
 import com.virtualca.security.UserPrincipal;
@@ -18,6 +19,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -76,6 +78,16 @@ public class GstDocumentController {
             @PathVariable("id") UUID id,
             @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
         return ResponseEntity.ok(documentService.getDocumentById(orgId, id));
+    }
+
+    @GetMapping("/{id}/returnable-lines")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<GstReturnableLineResponse>> getReturnableLines(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestParam(value = "excludeDocumentId", required = false) UUID excludeDocumentId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(documentService.getReturnableLines(orgId, id, excludeDocumentId));
     }
 
     @PostMapping

@@ -191,6 +191,46 @@ public class GstDocumentService {
         return toResponse(doc);
     }
 
+    @Transactional(readOnly = true)
+    public List<GstReturnableLineResponse> getReturnableLines(UUID organizationId,
+                                                            UUID originalDocumentId,
+                                                            UUID excludeDocumentId) {
+        GstDocument orig = documentRepository.findByIdAndOrganizationId(originalDocumentId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Original GST document not found"));
+        if (orig.getStatus() != GstDocumentStatus.POSTED) {
+            throw new IllegalStateException("Original GST document must be POSTED");
+        }
+        if (orig.getDocumentType() != GstDocumentType.PURCHASE_BILL
+                && orig.getDocumentType() != GstDocumentType.SALES_INVOICE) {
+            throw new IllegalArgumentException(
+                    "Only POSTED PURCHASE_BILL or SALES_INVOICE documents have returnable lines");
+        }
+        if (excludeDocumentId != null) {
+            GstDocument draft = documentRepository.findByIdAndOrganizationId(excludeDocumentId, organizationId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Excluded draft document does not belong to this organization"));
+            if (draft.getStatus() != GstDocumentStatus.DRAFT) {
+                throw new IllegalStateException("excludeDocumentId must reference an editable DRAFT credit note");
+            }
+            if (draft.getDocumentType() != GstDocumentType.PURCHASE_CREDIT_NOTE
+                    && draft.getDocumentType() != GstDocumentType.SALES_CREDIT_NOTE) {
+                throw new IllegalArgumentException("excludeDocumentId must reference a credit note");
+            }
+            if (!originalDocumentId.equals(draft.getOriginalDocumentId())) {
+                throw new IllegalArgumentException(
+                        "excludeDocumentId does not reference the specified original document");
+            }
+        }
+        List<GstDocumentLine> origLines = orig.getLines();
+        if (origLines == null || origLines.isEmpty()) {
+            origLines = lineRepository.findByDocumentIdOrderByLineNumberAsc(orig.getId());
+        }
+        if (inventoryIntegrationService == null) {
+            return List.of();
+        }
+        return inventoryIntegrationService.getReturnableLines(organizationId, orig, origLines, excludeDocumentId);
+    }
+
     @Transactional
     public GstDocumentResponse createDocument(UUID organizationId, GstDocumentRequest request,
                                               UUID actorUserId, String actorEmail) {

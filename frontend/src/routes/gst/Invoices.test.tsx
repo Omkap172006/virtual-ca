@@ -524,4 +524,273 @@ describe('Invoices GST Documents UI', () => {
     // Detail modal shows Supply Category column
     expect(screen.getByText('Supply Category')).toBeInTheDocument();
   });
+
+  it('supports PURCHASE_CREDIT_NOTE original-document and returnable-line selection with locked valuation', async () => {
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents/eligible-originals?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'bill-1',
+                documentNumber: 'BILL-2026-0099',
+                documentType: 'PURCHASE_BILL',
+                partyId: 'supp-1',
+                partyName: 'Bharat Traders',
+                documentDate: '2026-04-05',
+                grandTotal: 2360,
+              },
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/bill-1/returnable-lines')) {
+        return new Response(
+          JSON.stringify([
+            {
+              originalDocumentLineId: 'orig-bill-line-1',
+              lineNumber: 1,
+              description: 'Steel Plate',
+              hsnSacCode: '7208',
+              itemId: 'item-1',
+              itemSku: 'SKU-STEEL',
+              itemName: 'Steel Plate',
+              itemType: 'STOCK',
+              warehouseId: 'wh-1',
+              warehouseCode: 'WH-MAIN',
+              unitId: 'unit-pcs',
+              unitCode: 'PCS',
+              originalQuantity: 10,
+              returnedQuantity: 4,
+              remainingReturnableQuantity: 6,
+              unitPrice: 100,
+              discount: 0,
+              taxRateId: 'rate-1',
+              taxRatePercent: 18,
+              cessPercent: 0,
+              accountId: 'acc-exp',
+              itcEligible: true,
+              supplyCategory: 'TAXABLE',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    fireEvent.change(screen.getByLabelText(/Document Type/i), { target: { value: 'PURCHASE_CREDIT_NOTE' } });
+
+    const origSelect = (await screen.findByLabelText(/Original Document \(Optional\)/i)) as HTMLSelectElement;
+    await waitFor(() => expect(screen.getByText(/BILL-2026-0099/)).toBeInTheDocument());
+    fireEvent.change(origSelect, { target: { value: 'bill-1' } });
+
+    expect(await screen.findByText(/Select Original Line to Return/i)).toBeInTheDocument();
+    expect(screen.getByText(/SKU-STEEL/)).toBeInTheDocument();
+    expect(screen.getByText('WH-MAIN')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add Return Line/i }));
+    const unitPriceInput = screen.getByLabelText('Line 1 Unit Price') as HTMLInputElement;
+    expect(unitPriceInput.readOnly).toBe(true);
+
+    // Partial return qty 3 (<= remaining 6)
+    fireEvent.change(screen.getByLabelText('Line 1 Qty'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Draft/i }));
+
+    expect(await screen.findByText(/Saved draft INV-2026-0002/i)).toBeInTheDocument();
+    const postCall = fetchMock.mock.calls.find(
+      ([u, init]) => typeof u === 'string' && u.includes('/api/gst/documents?') && init?.method === 'POST'
+    );
+    const body = String(postCall![1]?.body);
+    expect(body).toContain('"originalDocumentLineId":"orig-bill-line-1"');
+    expect(body).toContain('"itemId":"item-1"');
+    expect(body).toContain('"warehouseId":"wh-1"');
+    expect(body).toContain('"unitId":"unit-pcs"');
+    expect(body).toContain('"quantity":3');
+  });
+
+  it('supports SALES_CREDIT_NOTE with same-item lines, exhausted line, original issue cost, and detail modal refs', async () => {
+    setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents/eligible-originals?')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 'inv-1',
+                documentNumber: 'INV-2026-0001',
+                documentType: 'SALES_INVOICE',
+                partyId: 'cust-1',
+                partyName: 'Acme Retail Pvt Ltd',
+                documentDate: '2026-04-10',
+                grandTotal: 1180,
+              },
+            ],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/inv-1/returnable-lines')) {
+        return new Response(
+          JSON.stringify([
+            {
+              originalDocumentLineId: 'orig-inv-line-1',
+              lineNumber: 1,
+              description: 'Steel Plate Batch A',
+              itemId: 'item-1',
+              itemSku: 'SKU-STEEL',
+              itemName: 'Steel Plate',
+              itemType: 'STOCK',
+              warehouseId: 'wh-1',
+              warehouseCode: 'WH-MAIN',
+              unitId: 'unit-pcs',
+              unitCode: 'PCS',
+              originalQuantity: 5,
+              returnedQuantity: 5,
+              remainingReturnableQuantity: 0,
+              unitPrice: 200,
+              discount: 0,
+              accountId: 'acc-rev',
+              itcEligible: true,
+              originalIssueUnitCost: 110,
+            },
+            {
+              originalDocumentLineId: 'orig-inv-line-2',
+              lineNumber: 2,
+              description: 'Steel Plate Batch B',
+              itemId: 'item-1',
+              itemSku: 'SKU-STEEL',
+              itemName: 'Steel Plate',
+              itemType: 'STOCK',
+              warehouseId: 'wh-2',
+              warehouseCode: 'WH-BR',
+              unitId: 'unit-pcs',
+              unitCode: 'PCS',
+              originalQuantity: 5,
+              returnedQuantity: 1,
+              remainingReturnableQuantity: 4,
+              unitPrice: 220,
+              discount: 0,
+              accountId: 'acc-rev',
+              itcEligible: true,
+              originalIssueUnitCost: 125,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/doc-2?')) {
+        return new Response(
+          JSON.stringify({
+            ...baseDocs[1],
+            documentType: 'SALES_CREDIT_NOTE',
+            status: 'POSTED',
+            stockMovementId: 'mov-ret-1',
+            cogsJournalEntryId: 'je-cogs-rev-1',
+            lines: [
+              {
+                ...baseDocs[1].lines[0],
+                itemSku: 'SKU-STEEL',
+                itemName: 'Steel Plate',
+                warehouseCode: 'WH-BR',
+                unitCode: 'PCS',
+                originalDocumentLineId: 'orig-inv-line-2',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return null;
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /\+ New GST Document/i }));
+    fireEvent.change(screen.getByLabelText(/Document Type/i), { target: { value: 'SALES_CREDIT_NOTE' } });
+
+    await waitFor(() => expect(screen.getByText(/INV-2026-0001/)).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText(/Original Document \(Optional\)/i), { target: { value: 'inv-1' } });
+
+    expect(await screen.findByText('Steel Plate Batch A')).toBeInTheDocument();
+    expect(screen.getByText('Steel Plate Batch B')).toBeInTheDocument();
+    expect(screen.getByText('Fully Returned')).toBeInTheDocument();
+    expect(screen.getByText('₹125.00')).toBeInTheDocument();
+
+    // Only Batch B has an active "+ Add Return Line" button
+    const addBtns = screen.getAllByRole('button', { name: /\+ Add Return Line/i });
+    expect(addBtns).toHaveLength(1);
+
+    // Cancel form and open detail modal for doc-2 to verify stockMovementId & cogsJournalEntryId
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    const viewBtns = await screen.findAllByRole('button', { name: /View/i });
+    fireEvent.click(viewBtns[1]);
+    expect(await screen.findByText('mov-ret-1')).toBeInTheDocument();
+    expect(screen.getByText('je-cogs-rev-1')).toBeInTheDocument();
+  });
+
+  it('passes excludeDocumentId when editing a draft credit note and renders hi/mr translations', async () => {
+    const draftCreditNote = {
+      ...baseDocs[0],
+      id: 'cn-draft-1',
+      documentType: 'SALES_CREDIT_NOTE',
+      documentNumber: 'SCN-2026-0001',
+      originalDocumentId: 'inv-1',
+      lines: [
+        {
+          ...baseDocs[0].lines[0],
+          itemId: 'item-1',
+          warehouseId: 'wh-1',
+          unitId: 'unit-pcs',
+          originalDocumentLineId: 'orig-inv-line-1',
+        },
+      ],
+    };
+
+    const fetchMock = setupFetchMock('OWNER', (url) => {
+      if (url.includes('/api/gst/documents?')) {
+        return new Response(
+          JSON.stringify({ content: [draftCreditNote], page: 0, size: 20, totalElements: 1, totalPages: 1, last: true }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/gst/documents/cn-draft-1?')) {
+        return new Response(JSON.stringify(draftCreditNote), { status: 200 });
+      }
+      if (url.includes('/api/gst/documents/inv-1/returnable-lines')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return null;
+    });
+
+    await i18n.changeLanguage('hi');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /देखें/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /संपादित करें/i }));
+
+    await waitFor(() => {
+      const retCall = fetchMock.mock.calls.find(
+        ([u]) => typeof u === 'string' && u.includes('/api/gst/documents/inv-1/returnable-lines')
+      );
+      expect(retCall).toBeDefined();
+      expect(String(retCall![0])).toContain('excludeDocumentId=cn-draft-1');
+    });
+
+    expect(await screen.findByText('वापसी के लिए मूल पंक्ति चुनें')).toBeInTheDocument();
+
+    await i18n.changeLanguage('mr');
+    expect(await screen.findByText('परताव्यासाठी मूळ ओळ निवडा')).toBeInTheDocument();
+  });
 });

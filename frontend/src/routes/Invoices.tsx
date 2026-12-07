@@ -10,6 +10,7 @@ import {
   GstDocumentStatus,
   GstDocumentType,
   GstHsnSacCode,
+  GstReturnableLineResponse,
   GstSettings,
   GstTaxRate,
   PaginatedGstDocuments,
@@ -147,6 +148,15 @@ export const Invoices: React.FC = () => {
   const fetchDocumentById = useCallback(
     async (id: string): Promise<GstDocumentResponse> => {
       return request('GET', `/api/gst/documents/${id}?organizationId=${activeOrgId}`);
+    },
+    [activeOrgId, request]
+  );
+
+  const fetchReturnableLines = useCallback(
+    async (originalDocumentId: string, excludeDocumentId?: string): Promise<GstReturnableLineResponse[]> => {
+      const params = new URLSearchParams({ organizationId: String(activeOrgId || '') });
+      if (excludeDocumentId) params.set('excludeDocumentId', excludeDocumentId);
+      return request('GET', `/api/gst/documents/${originalDocumentId}/returnable-lines?${params.toString()}`);
     },
     [activeOrgId, request]
   );
@@ -321,6 +331,7 @@ export const Invoices: React.FC = () => {
           hsnCodes={hsnCodes}
           onFetchEligibleOriginals={fetchEligibleOriginals}
           onFetchDocumentById={fetchDocumentById}
+          onFetchReturnableLines={fetchReturnableLines}
           orgStateCode={gstSettings?.stateCode || ''}
           onCalculatePreview={handleCalculatePreview}
           onSaveDraft={handleSaveDraft}
