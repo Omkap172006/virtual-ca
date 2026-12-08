@@ -58,6 +58,12 @@ public class Supplier {
     @Column(name = "is_active", nullable = false)
     private boolean isActive = true;
 
+    @Column(name = "is_msme", nullable = false)
+    private boolean isMsme = false;
+
+    @Column(name = "msme_udyam_number", length = 30)
+    private String msmeUdyamNumber;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
@@ -190,6 +196,10 @@ public class Supplier {
     public void setPayableAccountId(UUID payableAccountId) { this.payableAccountId = payableAccountId; }
     public boolean isActive() { return isActive; }
     public void setActive(boolean active) { isActive = active; }
+    public boolean isMsme() { return isMsme; }
+    public void setMsme(boolean msme) { isMsme = msme; }
+    public String getMsmeUdyamNumber() { return msmeUdyamNumber; }
+    public void setMsmeUdyamNumber(String msmeUdyamNumber) { this.msmeUdyamNumber = msmeUdyamNumber; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }

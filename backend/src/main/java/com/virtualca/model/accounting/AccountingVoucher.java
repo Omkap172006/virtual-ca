@@ -37,6 +37,9 @@ public class AccountingVoucher {
     @Column(nullable = false, precision = 19, scale = 4)
     private BigDecimal amount = BigDecimal.ZERO;
 
+    @Column(name = "allocated_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal allocatedAmount = BigDecimal.ZERO;
+
     @Column(name = "primary_account_id")
     private UUID primaryAccountId;
 
@@ -123,6 +126,8 @@ public class AccountingVoucher {
     public void setVoucherDate(LocalDate voucherDate) { this.voucherDate = voucherDate; }
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }
+    public BigDecimal getAllocatedAmount() { return allocatedAmount != null ? allocatedAmount : BigDecimal.ZERO; }
+    public void setAllocatedAmount(BigDecimal allocatedAmount) { this.allocatedAmount = allocatedAmount != null ? allocatedAmount : BigDecimal.ZERO; }
     public UUID getPrimaryAccountId() { return primaryAccountId; }
     public void setPrimaryAccountId(UUID primaryAccountId) { this.primaryAccountId = primaryAccountId; }
     public UUID getContraAccountId() { return contraAccountId; }

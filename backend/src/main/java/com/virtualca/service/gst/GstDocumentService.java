@@ -281,7 +281,9 @@ public class GstDocumentService {
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_CREATED",
                 "Created draft " + saved.getDocumentType() + " " + saved.getDocumentNumber());
 
-        return toResponse(saved);
+        GstDocumentResponse resp = toResponse(saved);
+        resp.setCreditLimitWarning(evaluateCreditLimitWarning(organizationId, saved));
+        return resp;
     }
 
     @Transactional
@@ -332,7 +334,9 @@ public class GstDocumentService {
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_UPDATED",
                 "Updated draft " + saved.getDocumentType() + " " + saved.getDocumentNumber());
 
-        return toResponse(saved);
+        GstDocumentResponse resp = toResponse(saved);
+        resp.setCreditLimitWarning(evaluateCreditLimitWarning(organizationId, saved));
+        return resp;
     }
 
     @Transactional
@@ -397,10 +401,13 @@ public class GstDocumentService {
         JournalEntryRequest jeReq = buildJournalEntryForPosting(organizationId, doc, lines);
         JournalEntryResponse jeResp = accountingEngine.createJournalEntry(organizationId, jeReq, actorUserId, actorEmail);
 
+        String creditWarning = evaluateCreditLimitWarning(organizationId, doc);
+
         doc.setStatus(GstDocumentStatus.POSTED);
         doc.setPostedBy(actorUserId);
         doc.setPostedAt(OffsetDateTime.now());
         doc.setJournalEntryId(jeResp.getId());
+        initializeSettlementOnPost(doc);
         GstDocument saved = documentRepository.save(doc);
 
         if (inventoryIntegrationService != null) {
@@ -410,7 +417,9 @@ public class GstDocumentService {
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_POSTED",
                 "Posted " + saved.getDocumentType() + " " + saved.getDocumentNumber() + " -> JE " + jeResp.getEntryNumber());
 
-        return toResponse(saved);
+        GstDocumentResponse resp = toResponse(saved);
+        resp.setCreditLimitWarning(creditWarning);
+        return resp;
     }
 
     @Transactional
@@ -908,6 +917,9 @@ public class GstDocumentService {
         r.setCessTotal(doc.getCessTotal());
         r.setRoundOffAmount(doc.getRoundOffAmount());
         r.setGrandTotal(doc.getGrandTotal());
+        r.setPaidAmount(doc.getPaidAmount());
+        r.setOutstandingAmount(doc.getOutstandingAmount());
+        r.setSettlementStatus(doc.getSettlementStatus());
         r.setNotes(doc.getNotes());
         r.setPostedAt(doc.getPostedAt());
         r.setCreatedAt(doc.getCreatedAt());
@@ -918,6 +930,61 @@ public class GstDocumentService {
             r.setLines(lines.stream().map(this::toLineResponse).toList());
         }
         return r;
+    }
+
+    private void initializeSettlementOnPost(GstDocument doc) {
+        if (doc.getReversalOfDocumentId() == null && isSettleableTargetType(doc.getDocumentType())) {
+            doc.setPaidAmount(BigDecimal.ZERO);
+            doc.setOutstandingAmount(resolveAuthoritativePartyAmount(doc));
+            doc.setSettlementStatus(GstSettlementStatus.UNPAID);
+        } else {
+            doc.setPaidAmount(BigDecimal.ZERO);
+            doc.setOutstandingAmount(BigDecimal.ZERO);
+            doc.setSettlementStatus(GstSettlementStatus.UNPAID);
+        }
+    }
+
+    private static boolean isSettleableTargetType(GstDocumentType type) {
+        return type == GstDocumentType.SALES_INVOICE
+                || type == GstDocumentType.PURCHASE_BILL
+                || type == GstDocumentType.SALES_DEBIT_NOTE
+                || type == GstDocumentType.PURCHASE_DEBIT_NOTE;
+    }
+
+    private static BigDecimal resolveAuthoritativePartyAmount(GstDocument doc) {
+        boolean isPurchaseSide = doc.getDocumentType() == GstDocumentType.PURCHASE_BILL
+                || doc.getDocumentType() == GstDocumentType.PURCHASE_DEBIT_NOTE
+                || doc.getDocumentType() == GstDocumentType.PURCHASE_CREDIT_NOTE;
+        if (isPurchaseSide && doc.isReverseCharge()) {
+            return doc.getTaxableTotal() != null ? doc.getTaxableTotal() : BigDecimal.ZERO;
+        }
+        return doc.getGrandTotal() != null ? doc.getGrandTotal() : BigDecimal.ZERO;
+    }
+
+    private String evaluateCreditLimitWarning(UUID organizationId, GstDocument doc) {
+        if (doc.getDocumentType() != GstDocumentType.SALES_INVOICE
+                || doc.getReversalOfDocumentId() != null
+                || doc.getPartyId() == null) {
+            return null;
+        }
+        return customerRepository.findByIdAndOrganizationId(doc.getPartyId(), organizationId)
+                .map(c -> {
+                    BigDecimal limit = c.getCreditLimit();
+                    if (limit == null || limit.compareTo(BigDecimal.ZERO) <= 0) {
+                        return null;
+                    }
+                    BigDecimal open = documentRepository.sumCustomerOpenReceivables(organizationId, doc.getPartyId());
+                    if (open == null) open = BigDecimal.ZERO;
+                    BigDecimal invoiceTotal = doc.getGrandTotal() != null ? doc.getGrandTotal() : BigDecimal.ZERO;
+                    BigDecimal projected = open.add(invoiceTotal);
+                    if (projected.compareTo(limit) > 0) {
+                        return String.format(
+                                "Customer credit limit (₹%.2f) exceeded: open receivables (₹%.2f) + invoice (₹%.2f) = ₹%.2f",
+                                limit, open, invoiceTotal, projected);
+                    }
+                    return null;
+                })
+                .orElse(null);
     }
 
     private GstDocumentLineResponse toLineResponse(GstDocumentLine l) {

@@ -358,5 +358,127 @@ class VoucherServiceTest {
         assertTrue(result.isBalanced());
         assertEquals(0, result.getErrors().size());
     }
+
+    @Test
+    void voucherPartyValidation_enforcesPartyTypeAndOrganizationOwnership() {
+        CustomerRepository custRepo = mock(CustomerRepository.class);
+        SupplierRepository suppRepo = mock(SupplierRepository.class);
+        VoucherService svcWithParties = new VoucherService(
+                voucherRepository, lineRepository, accountRepository, sequenceRepository,
+                doubleEntryEngine, periodService, journalRepository, auditLogService,
+                custRepo, suppRepo
+        );
+
+        UUID custId = UUID.randomUUID();
+        UUID suppId = UUID.randomUUID();
+        UUID foreignPartyId = UUID.randomUUID();
+        Customer cust = Customer.builder().id(custId).organizationId(orgId).name("Cust A").build();
+        Supplier supp = Supplier.builder().id(suppId).organizationId(orgId).name("Supp A").build();
+        when(custRepo.findByIdAndOrganizationId(custId, orgId)).thenReturn(Optional.of(cust));
+        when(suppRepo.findByIdAndOrganizationId(suppId, orgId)).thenReturn(Optional.of(supp));
+        when(custRepo.findByIdAndOrganizationId(foreignPartyId, orgId)).thenReturn(Optional.empty());
+        when(suppRepo.findByIdAndOrganizationId(foreignPartyId, orgId)).thenReturn(Optional.empty());
+
+        // 1. Valid Customer Receipt
+        VoucherRequest recOk = new VoucherRequest();
+        recOk.setVoucherType(VoucherType.RECEIPT);
+        recOk.setVoucherDate(LocalDate.now());
+        recOk.setAutoPost(false);
+        recOk.setCustomerId(custId);
+        recOk.setLines(List.of(
+                new VoucherLineRequest(bankAccount.getId(), new BigDecimal("500.00"), BigDecimal.ZERO, "Receipt"),
+                new VoucherLineRequest(salesIncomeAccount.getId(), BigDecimal.ZERO, new BigDecimal("500.00"), "AR")
+        ));
+        assertEquals(custId, svcWithParties.createVoucher(orgId, recOk, userId, userEmail).getCustomerId());
+
+        // 2. Valid Supplier Payment
+        VoucherRequest payOk = new VoucherRequest();
+        payOk.setVoucherType(VoucherType.PAYMENT);
+        payOk.setVoucherDate(LocalDate.now());
+        payOk.setAutoPost(false);
+        payOk.setSupplierId(suppId);
+        payOk.setLines(List.of(
+                new VoucherLineRequest(rentExpenseAccount.getId(), new BigDecimal("500.00"), BigDecimal.ZERO, "AP"),
+                new VoucherLineRequest(bankAccount.getId(), BigDecimal.ZERO, new BigDecimal("500.00"), "Payment")
+        ));
+        assertEquals(suppId, svcWithParties.createVoucher(orgId, payOk, userId, userEmail).getSupplierId());
+
+        // 3. Receipt with Supplier ID rejected
+        VoucherRequest recWithSupp = new VoucherRequest();
+        recWithSupp.setVoucherType(VoucherType.RECEIPT);
+        recWithSupp.setVoucherDate(LocalDate.now());
+        recWithSupp.setSupplierId(suppId);
+        recWithSupp.setLines(recOk.getLines());
+        assertThrows(IllegalArgumentException.class, () -> svcWithParties.createVoucher(orgId, recWithSupp, userId, userEmail));
+
+        // 4. Payment with Customer ID rejected
+        VoucherRequest payWithCust = new VoucherRequest();
+        payWithCust.setVoucherType(VoucherType.PAYMENT);
+        payWithCust.setVoucherDate(LocalDate.now());
+        payWithCust.setCustomerId(custId);
+        payWithCust.setLines(payOk.getLines());
+        assertThrows(IllegalArgumentException.class, () -> svcWithParties.createVoucher(orgId, payWithCust, userId, userEmail));
+
+        // 5. Cross-org Customer & Supplier rejected
+        VoucherRequest recForeign = new VoucherRequest();
+        recForeign.setVoucherType(VoucherType.RECEIPT);
+        recForeign.setVoucherDate(LocalDate.now());
+        recForeign.setCustomerId(foreignPartyId);
+        recForeign.setLines(recOk.getLines());
+        assertThrows(com.virtualca.exception.ResourceNotFoundException.class,
+                () -> svcWithParties.createVoucher(orgId, recForeign, userId, userEmail));
+
+        VoucherRequest payForeign = new VoucherRequest();
+        payForeign.setVoucherType(VoucherType.PAYMENT);
+        payForeign.setVoucherDate(LocalDate.now());
+        payForeign.setSupplierId(foreignPartyId);
+        payForeign.setLines(payOk.getLines());
+        assertThrows(com.virtualca.exception.ResourceNotFoundException.class,
+                () -> svcWithParties.createVoucher(orgId, payForeign, userId, userEmail));
+
+        // 6. Generic Receipt/Payment without party ID still permitted in VoucherService,
+        //    but rejected as AR/AP allocation sources by ArApAllocationSourceValidator
+        VoucherRequest genericRec = new VoucherRequest();
+        genericRec.setVoucherType(VoucherType.RECEIPT);
+        genericRec.setVoucherDate(LocalDate.now());
+        genericRec.setAutoPost(false);
+        genericRec.setLines(recOk.getLines());
+        assertNull(svcWithParties.createVoucher(orgId, genericRec, userId, userEmail).getCustomerId());
+
+        VoucherRequest genericPay = new VoucherRequest();
+        genericPay.setVoucherType(VoucherType.PAYMENT);
+        genericPay.setVoucherDate(LocalDate.now());
+        genericPay.setAutoPost(false);
+        genericPay.setLines(payOk.getLines());
+        assertNull(svcWithParties.createVoucher(orgId, genericPay, userId, userEmail).getSupplierId());
+
+        ArApAllocationSourceValidator validator = new ArApAllocationSourceValidator(custRepo, suppRepo);
+        AccountingVoucher postedGenericReceipt = new AccountingVoucher();
+        postedGenericReceipt.setId(UUID.randomUUID());
+        postedGenericReceipt.setOrganizationId(orgId);
+        postedGenericReceipt.setVoucherType(VoucherType.RECEIPT);
+        postedGenericReceipt.setStatus("POSTED");
+        postedGenericReceipt.setAmount(new BigDecimal("500.0000"));
+        assertThrows(IllegalArgumentException.class, () -> validator.validateVoucherAsAllocationSource(
+                orgId, postedGenericReceipt, ArApPartyType.CUSTOMER, custId, new BigDecimal("100.00")));
+
+        AccountingVoucher postedPartyReceipt = new AccountingVoucher();
+        postedPartyReceipt.setId(UUID.randomUUID());
+        postedPartyReceipt.setOrganizationId(orgId);
+        postedPartyReceipt.setVoucherType(VoucherType.RECEIPT);
+        postedPartyReceipt.setStatus("POSTED");
+        postedPartyReceipt.setCustomerId(custId);
+        postedPartyReceipt.setAmount(new BigDecimal("500.0000"));
+        postedPartyReceipt.setAllocatedAmount(new BigDecimal("100.0000"));
+        BigDecimal avail = validator.validateVoucherAsAllocationSource(
+                orgId, postedPartyReceipt, ArApPartyType.CUSTOMER, custId, new BigDecimal("200.00"));
+        assertEquals(0, new BigDecimal("400.0000").compareTo(avail));
+        assertThrows(IllegalStateException.class, () -> validator.validateVoucherAsAllocationSource(
+                orgId, postedPartyReceipt, ArApPartyType.CUSTOMER, custId, new BigDecimal("450.00")));
+        assertThrows(IllegalArgumentException.class, () -> validator.validateVoucherAsAllocationSource(
+                orgId, postedPartyReceipt, ArApPartyType.SUPPLIER, suppId, new BigDecimal("100.00")));
+        assertThrows(com.virtualca.exception.ResourceNotFoundException.class, () -> validator.validateVoucherAsAllocationSource(
+                UUID.randomUUID(), postedPartyReceipt, ArApPartyType.CUSTOMER, custId, new BigDecimal("100.00")));
+    }
 }
 

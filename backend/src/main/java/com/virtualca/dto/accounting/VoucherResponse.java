@@ -17,6 +17,7 @@ public class VoucherResponse {
     private VoucherType voucherType;
     private LocalDate voucherDate;
     private BigDecimal amount;
+    private BigDecimal allocatedAmount = BigDecimal.ZERO;
     private UUID primaryAccountId;
     private String primaryAccountName;
     private UUID contraAccountId;
@@ -132,4 +133,6 @@ public class VoucherResponse {
     public void setTotalCredit(BigDecimal totalCredit) { this.totalCredit = totalCredit; }
     public List<VoucherLineResponse> getLines() { return lines; }
     public void setLines(List<VoucherLineResponse> lines) { this.lines = lines != null ? lines : new ArrayList<>(); }
+    public BigDecimal getAllocatedAmount() { return allocatedAmount != null ? allocatedAmount : BigDecimal.ZERO; }
+    public void setAllocatedAmount(BigDecimal allocatedAmount) { this.allocatedAmount = allocatedAmount != null ? allocatedAmount : BigDecimal.ZERO; }
 }

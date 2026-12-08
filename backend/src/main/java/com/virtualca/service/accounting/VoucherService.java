@@ -27,12 +27,26 @@ public class VoucherService {
     private final AccountingPeriodService periodService;
     private final JournalEntryRepository journalRepository;
     private final AuditLogService auditLogService;
+    private final CustomerRepository customerRepository;
+    private final SupplierRepository supplierRepository;
 
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
                           DoubleEntryAccountingEngine doubleEntryEngine,
                           AuditLogService auditLogService) {
-        this(voucherRepository, null, accountRepository, null, doubleEntryEngine, null, null, auditLogService);
+        this(voucherRepository, null, accountRepository, null, doubleEntryEngine, null, null, auditLogService, null, null);
+    }
+
+    public VoucherService(AccountingVoucherRepository voucherRepository,
+                          AccountingVoucherLineRepository lineRepository,
+                          ChartOfAccountRepository accountRepository,
+                          VoucherSequenceRepository sequenceRepository,
+                          DoubleEntryAccountingEngine doubleEntryEngine,
+                          AccountingPeriodService periodService,
+                          JournalEntryRepository journalRepository,
+                          AuditLogService auditLogService) {
+        this(voucherRepository, lineRepository, accountRepository, sequenceRepository, doubleEntryEngine,
+                periodService, journalRepository, auditLogService, null, null);
     }
 
     @Autowired
@@ -43,7 +57,9 @@ public class VoucherService {
                           DoubleEntryAccountingEngine doubleEntryEngine,
                           AccountingPeriodService periodService,
                           JournalEntryRepository journalRepository,
-                          AuditLogService auditLogService) {
+                          AuditLogService auditLogService,
+                          CustomerRepository customerRepository,
+                          SupplierRepository supplierRepository) {
         this.voucherRepository = voucherRepository;
         this.lineRepository = lineRepository;
         this.accountRepository = accountRepository;
@@ -52,6 +68,8 @@ public class VoucherService {
         this.periodService = periodService;
         this.journalRepository = journalRepository;
         this.auditLogService = auditLogService;
+        this.customerRepository = customerRepository;
+        this.supplierRepository = supplierRepository;
     }
 
     @Transactional
@@ -68,6 +86,7 @@ public class VoucherService {
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, lines);
         validateVoucherTypeRules(request.getVoucherType(), lines, accountsMap);
+        validateVoucherPartyOwnership(organizationId, request.getVoucherType(), request.getCustomerId(), request.getSupplierId());
 
         String voucherNumber = generateNextVoucherNumber(organizationId, request.getVoucherType(), request.getVoucherDate());
         UUID periodId = request.getAccountingPeriodId() != null
@@ -188,6 +207,7 @@ public class VoucherService {
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, lines);
         validateVoucherTypeRules(request.getVoucherType(), lines, accountsMap);
+        validateVoucherPartyOwnership(organizationId, request.getVoucherType(), request.getCustomerId(), request.getSupplierId());
 
         UUID periodId = request.getAccountingPeriodId() != null
                 ? request.getAccountingPeriodId()
@@ -321,6 +341,7 @@ public class VoucherService {
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, lineRequests);
         validateVoucherTypeRules(voucher.getVoucherType(), lineRequests, accountsMap);
+        validateVoucherPartyOwnership(organizationId, voucher.getVoucherType(), voucher.getCustomerId(), voucher.getSupplierId());
 
         // Build and post journal entry
         JournalEntryRequest jeReq = buildJournalEntryRequest(voucher, voucher.getVoucherNumber(), lineRequests);
@@ -833,6 +854,7 @@ public class VoucherService {
         resp.setJournalEntryNumber(jeNumber);
         resp.setCustomerId(v.getCustomerId());
         resp.setSupplierId(v.getSupplierId());
+        resp.setAllocatedAmount(v.getAllocatedAmount());
         resp.setReversalOfVoucherId(v.getReversalOfVoucherId());
         resp.setReversedByVoucherId(v.getReversedByVoucherId());
         resp.setCreatedByUserId(v.getCreatedByUserId());
@@ -845,5 +867,38 @@ public class VoucherService {
         resp.setLines(lineResponses);
 
         return resp;
+    }
+
+    private void validateVoucherPartyOwnership(UUID organizationId, VoucherType voucherType,
+                                               UUID customerId, UUID supplierId) {
+        if (customerId != null && supplierId != null) {
+            throw new IllegalArgumentException("Voucher cannot specify both customer and supplier");
+        }
+        if (voucherType == VoucherType.RECEIPT) {
+            if (supplierId != null) {
+                throw new IllegalArgumentException("Receipt voucher cannot specify a supplier");
+            }
+            if (customerId != null && customerRepository != null) {
+                customerRepository.findByIdAndOrganizationId(customerId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Customer not found in organization: " + customerId));
+            }
+        } else if (voucherType == VoucherType.PAYMENT) {
+            if (customerId != null) {
+                throw new IllegalArgumentException("Payment voucher cannot specify a customer");
+            }
+            if (supplierId != null && supplierRepository != null) {
+                supplierRepository.findByIdAndOrganizationId(supplierId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Supplier not found in organization: " + supplierId));
+            }
+        } else {
+            if (customerId != null && customerRepository != null) {
+                customerRepository.findByIdAndOrganizationId(customerId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Customer not found in organization: " + customerId));
+            }
+            if (supplierId != null && supplierRepository != null) {
+                supplierRepository.findByIdAndOrganizationId(supplierId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Supplier not found in organization: " + supplierId));
+            }
+        }
     }
 }

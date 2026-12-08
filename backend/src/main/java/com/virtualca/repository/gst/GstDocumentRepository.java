@@ -28,6 +28,21 @@ public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> 
     Optional<GstDocument> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("orgId") UUID orgId);
 
     @Query("""
+            SELECT COALESCE(SUM(d.outstandingAmount), 0)
+            FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.partyType = com.virtualca.model.gst.GstPartyType.CUSTOMER
+              AND d.partyId = :customerId
+              AND d.status = com.virtualca.model.gst.GstDocumentStatus.POSTED
+              AND d.reversalOfDocumentId IS NULL
+              AND d.documentType IN (com.virtualca.model.gst.GstDocumentType.SALES_INVOICE,
+                                     com.virtualca.model.gst.GstDocumentType.SALES_DEBIT_NOTE)
+            """)
+    BigDecimal sumCustomerOpenReceivables(
+            @Param("orgId") UUID organizationId,
+            @Param("customerId") UUID customerId);
+
+    @Query("""
             SELECT COALESCE(SUM(d.grandTotal), 0) FROM GstDocument d
             WHERE d.organizationId = :orgId
               AND d.originalDocumentId = :originalDocId

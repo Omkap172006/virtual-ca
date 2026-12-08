@@ -657,6 +657,160 @@ class GstDocumentServiceTest {
                 () -> service.getEligibleOriginalDocuments(orgId, GstDocumentType.SALES_INVOICE, null, null, 0, 20));
     }
 
+    @Test
+    void creditLimitSoftWarning_warnsWithoutBlockingAndInitializesSettlementOnPost() {
+        UUID custId = UUID.randomUUID();
+        UUID revAccId = UUID.randomUUID();
+        UUID arAccId = UUID.randomUUID();
+
+        Customer cust = Customer.builder()
+                .id(custId)
+                .organizationId(orgId)
+                .name("Credit Limit Customer")
+                .state("Maharashtra")
+                .creditLimit(new BigDecimal("1500.00"))
+                .receivableAccountId(arAccId)
+                .build();
+        when(customerRepository.findById(custId)).thenReturn(Optional.of(cust));
+        when(customerRepository.findByIdAndOrganizationId(custId, orgId)).thenReturn(Optional.of(cust));
+
+        ChartOfAccount revAcc = ChartOfAccount.builder()
+                .id(revAccId).organizationId(orgId).accountType(AccountType.REVENUE).isActive(true).build();
+        when(accountRepository.findById(revAccId)).thenReturn(Optional.of(revAcc));
+        when(settingsRepository.findByOrganizationId(orgId)).thenReturn(Optional.of(settings));
+        when(documentRepository.save(any(GstDocument.class))).thenAnswer(inv -> {
+            GstDocument d = inv.getArgument(0);
+            if (d.getId() == null) d.setId(UUID.randomUUID());
+            return d;
+        });
+
+        when(sequenceRepository.getNextSequenceNumber(orgId, "SALES_INVOICE", 2026)).thenReturn(1L);
+
+        // Case 1: Below limit (0 + 1000 <= 1500) -> no warning
+        when(documentRepository.sumCustomerOpenReceivables(orgId, custId)).thenReturn(BigDecimal.ZERO);
+        GstDocumentResponse belowRes = service.createDocument(
+                orgId, buildInvoiceReqWithHsn(custId, revAccId, "998314"), userId, "owner@virtualca.com");
+        assertNull(belowRes.getCreditLimitWarning());
+
+        // Case 2: Above limit (800 + 1000 > 1500) -> soft warning returned, creation NOT blocked
+        when(documentRepository.sumCustomerOpenReceivables(orgId, custId)).thenReturn(new BigDecimal("800.00"));
+        GstDocumentResponse aboveRes = service.createDocument(
+                orgId, buildInvoiceReqWithHsn(custId, revAccId, "998314"), userId, "owner@virtualca.com");
+        assertNotNull(aboveRes.getCreditLimitWarning());
+        assertTrue(aboveRes.getCreditLimitWarning().contains("credit limit"));
+
+        // Case 3: Zero credit limit -> no warning
+        cust.setCreditLimit(BigDecimal.ZERO);
+        GstDocumentResponse zeroLimitRes = service.createDocument(
+                orgId, buildInvoiceReqWithHsn(custId, revAccId, "998314"), userId, "owner@virtualca.com");
+        assertNull(zeroLimitRes.getCreditLimitWarning());
+
+        // Case 3b: Null credit limit -> no warning
+        cust.setCreditLimit(null);
+        GstDocumentResponse nullLimitRes = service.createDocument(
+                orgId, buildInvoiceReqWithHsn(custId, revAccId, "998314"), userId, "owner@virtualca.com");
+        assertNull(nullLimitRes.getCreditLimitWarning());
+
+        // Case 3c: updateDraftDocument & postDocument warning without blocking (800 open + 1000 > 1500)
+        cust.setCreditLimit(new BigDecimal("1500.00"));
+        when(documentRepository.sumCustomerOpenReceivables(orgId, custId)).thenReturn(new BigDecimal("800.00"));
+        UUID draftInvId = UUID.randomUUID();
+        GstDocument draftInv = new GstDocument();
+        draftInv.setId(draftInvId);
+        draftInv.setOrganizationId(orgId);
+        draftInv.setDocumentType(GstDocumentType.SALES_INVOICE);
+        draftInv.setDocumentNumber("INV-2026-0002");
+        draftInv.setDocumentDate(LocalDate.of(2026, 4, 20));
+        draftInv.setPartyType(GstPartyType.CUSTOMER);
+        draftInv.setPartyId(custId);
+        draftInv.setPartyName("Credit Limit Customer");
+        draftInv.setSupplierStateCode("27");
+        draftInv.setPlaceOfSupplyStateCode("27");
+        draftInv.setSupplyType(GstSupplyType.INTRA_STATE);
+        draftInv.setStatus(GstDocumentStatus.DRAFT);
+        draftInv.setTaxableTotal(new BigDecimal("1000.00"));
+        draftInv.setGrandTotal(new BigDecimal("1000.00"));
+        GstDocumentLine invLine = new GstDocumentLine();
+        invLine.setLineNumber(1);
+        invLine.setDescription("Consulting");
+        invLine.setQuantity(BigDecimal.ONE);
+        invLine.setUnitPrice(new BigDecimal("1000.00"));
+        invLine.setTaxableValue(new BigDecimal("1000.00"));
+        invLine.setAccountId(revAccId);
+        draftInv.addLine(invLine);
+        when(documentRepository.findByIdAndOrganizationId(draftInvId, orgId)).thenReturn(Optional.of(draftInv));
+
+        GstDocumentResponse updatedRes = service.updateDraftDocument(
+                orgId, draftInvId, buildInvoiceReqWithHsn(custId, revAccId, "998314"), userId, "owner@virtualca.com");
+        assertNotNull(updatedRes.getCreditLimitWarning());
+
+        ChartOfAccount arAcc = ChartOfAccount.builder()
+                .id(arAccId).organizationId(orgId).accountType(AccountType.ASSET).isActive(true).build();
+        when(accountRepository.findById(arAccId)).thenReturn(Optional.of(arAcc));
+        JournalEntryResponse invJe = new JournalEntryResponse();
+        invJe.setId(UUID.randomUUID());
+        invJe.setEntryNumber("JE-2026-0008");
+        when(accountingEngine.createJournalEntry(eq(orgId), any(JournalEntryRequest.class), eq(userId), any()))
+                .thenReturn(invJe);
+
+        GstDocumentResponse postedInv = service.postDocument(orgId, draftInvId, userId, "owner@virtualca.com");
+        assertEquals(GstDocumentStatus.POSTED, postedInv.getStatus());
+        assertNotNull(postedInv.getCreditLimitWarning());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(postedInv.getOutstandingAmount()));
+        assertEquals(GstSettlementStatus.UNPAID, postedInv.getSettlementStatus());
+
+        // Case 4: Posting Reverse-Charge Purchase Bill initializes outstandingAmount = taxableTotal (not grandTotal)
+        UUID suppId = UUID.randomUUID();
+        UUID expAccId = UUID.randomUUID();
+        UUID apAccId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        ChartOfAccount expAcc = ChartOfAccount.builder()
+                .id(expAccId).organizationId(orgId).accountType(AccountType.EXPENSE).isActive(true).build();
+        ChartOfAccount apAcc = ChartOfAccount.builder()
+                .id(apAccId).organizationId(orgId).accountType(AccountType.LIABILITY).isActive(true).build();
+        Supplier supp = Supplier.builder().id(suppId).organizationId(orgId).name("RCM Vendor").payableAccountId(apAccId).build();
+        when(supplierRepository.findById(suppId)).thenReturn(Optional.of(supp));
+        when(accountRepository.findById(expAccId)).thenReturn(Optional.of(expAcc));
+        when(accountRepository.findById(apAccId)).thenReturn(Optional.of(apAcc));
+
+        GstDocument rcmBill = new GstDocument();
+        rcmBill.setId(billId);
+        rcmBill.setOrganizationId(orgId);
+        rcmBill.setDocumentType(GstDocumentType.PURCHASE_BILL);
+        rcmBill.setDocumentNumber("PB-2026-0099");
+        rcmBill.setDocumentDate(LocalDate.of(2026, 4, 20));
+        rcmBill.setPartyType(GstPartyType.SUPPLIER);
+        rcmBill.setPartyId(suppId);
+        rcmBill.setPartyName("RCM Vendor");
+        rcmBill.setSupplierStateCode("27");
+        rcmBill.setPlaceOfSupplyStateCode("27");
+        rcmBill.setSupplyType(GstSupplyType.INTRA_STATE);
+        rcmBill.setReverseCharge(true);
+        rcmBill.setStatus(GstDocumentStatus.APPROVED);
+        rcmBill.setTaxableTotal(new BigDecimal("1000.00"));
+        rcmBill.setGrandTotal(new BigDecimal("1180.00"));
+        GstDocumentLine billLine = new GstDocumentLine();
+        billLine.setLineNumber(1);
+        billLine.setDescription("Legal");
+        billLine.setQuantity(BigDecimal.ONE);
+        billLine.setUnitPrice(new BigDecimal("1000.00"));
+        billLine.setTaxableValue(new BigDecimal("1000.00"));
+        billLine.setAccountId(expAccId);
+        rcmBill.addLine(billLine);
+
+        when(documentRepository.findByIdAndOrganizationId(billId, orgId)).thenReturn(Optional.of(rcmBill));
+        JournalEntryResponse jeResp = new JournalEntryResponse();
+        jeResp.setId(UUID.randomUUID());
+        jeResp.setEntryNumber("JE-2026-0099");
+        when(accountingEngine.createJournalEntry(eq(orgId), any(JournalEntryRequest.class), eq(userId), any()))
+                .thenReturn(jeResp);
+
+        GstDocumentResponse postedRcm = service.postDocument(orgId, billId, userId, "owner@virtualca.com");
+        assertEquals(0, new BigDecimal("1000.00").compareTo(postedRcm.getOutstandingAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(postedRcm.getPaidAmount()));
+        assertEquals(GstSettlementStatus.UNPAID, postedRcm.getSettlementStatus());
+    }
+
     private GstDocumentRequest buildInvoiceReqWithHsn(UUID custId, UUID revAccId, String hsn) {
         GstDocumentLineRequest line = new GstDocumentLineRequest();
         line.setDescription("Consulting");

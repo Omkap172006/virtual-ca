@@ -107,6 +107,16 @@ public class GstDocument {
     @Column(name = "grand_total", nullable = false, precision = 19, scale = 4)
     private BigDecimal grandTotal = BigDecimal.ZERO;
 
+    @Column(name = "paid_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal paidAmount = BigDecimal.ZERO;
+
+    @Column(name = "outstanding_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal outstandingAmount = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "settlement_status", nullable = false, length = 20)
+    private GstSettlementStatus settlementStatus = GstSettlementStatus.UNPAID;
+
     private String notes;
 
     @Version
@@ -218,6 +228,12 @@ public class GstDocument {
     public void setRoundOffAmount(BigDecimal roundOffAmount) { this.roundOffAmount = roundOffAmount; }
     public BigDecimal getGrandTotal() { return grandTotal; }
     public void setGrandTotal(BigDecimal grandTotal) { this.grandTotal = grandTotal; }
+    public BigDecimal getPaidAmount() { return paidAmount != null ? paidAmount : BigDecimal.ZERO; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount != null ? paidAmount : BigDecimal.ZERO; }
+    public BigDecimal getOutstandingAmount() { return outstandingAmount != null ? outstandingAmount : BigDecimal.ZERO; }
+    public void setOutstandingAmount(BigDecimal outstandingAmount) { this.outstandingAmount = outstandingAmount != null ? outstandingAmount : BigDecimal.ZERO; }
+    public GstSettlementStatus getSettlementStatus() { return settlementStatus != null ? settlementStatus : GstSettlementStatus.UNPAID; }
+    public void setSettlementStatus(GstSettlementStatus settlementStatus) { this.settlementStatus = settlementStatus != null ? settlementStatus : GstSettlementStatus.UNPAID; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
     public long getVersion() { return version; }

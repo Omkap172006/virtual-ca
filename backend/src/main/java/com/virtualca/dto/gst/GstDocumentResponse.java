@@ -3,6 +3,7 @@ package com.virtualca.dto.gst;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
 import com.virtualca.model.gst.GstPartyType;
+import com.virtualca.model.gst.GstSettlementStatus;
 import com.virtualca.model.gst.GstSupplyType;
 
 import java.math.BigDecimal;
@@ -46,6 +47,10 @@ public class GstDocumentResponse {
     private BigDecimal cessTotal;
     private BigDecimal roundOffAmount;
     private BigDecimal grandTotal;
+    private BigDecimal paidAmount;
+    private BigDecimal outstandingAmount;
+    private GstSettlementStatus settlementStatus;
+    private String creditLimitWarning;
     private String notes;
     private OffsetDateTime postedAt;
     private OffsetDateTime createdAt;
@@ -126,4 +131,12 @@ public class GstDocumentResponse {
     public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
     public List<GstDocumentLineResponse> getLines() { return lines; }
     public void setLines(List<GstDocumentLineResponse> lines) { this.lines = lines; }
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+    public BigDecimal getOutstandingAmount() { return outstandingAmount; }
+    public void setOutstandingAmount(BigDecimal outstandingAmount) { this.outstandingAmount = outstandingAmount; }
+    public GstSettlementStatus getSettlementStatus() { return settlementStatus; }
+    public void setSettlementStatus(GstSettlementStatus settlementStatus) { this.settlementStatus = settlementStatus; }
+    public String getCreditLimitWarning() { return creditLimitWarning; }
+    public void setCreditLimitWarning(String creditLimitWarning) { this.creditLimitWarning = creditLimitWarning; }
 }
