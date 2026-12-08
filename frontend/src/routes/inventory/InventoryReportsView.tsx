@@ -8,6 +8,7 @@ import {
   InventoryDashboardResponse,
   InventoryItem,
   InventoryWarehouse,
+  PaginatedInventoryItems,
   PaginatedPurchaseSalesSummary,
   PaginatedStockSummary,
   StockLedgerResponse,
@@ -71,6 +72,15 @@ export const InventoryReportsView: React.FC<InventoryReportsViewProps> = ({
   const [purchaseSales, setPurchaseSales] = useState<PaginatedPurchaseSalesSummary | null>(null);
   const [alertsData, setAlertsData] = useState<InventoryDashboardResponse | null>(null);
 
+  // Paginated & searchable item selector state (supports >20 items without unbounded load)
+  const [itemSelectorSearch, setItemSelectorSearch] = useState('');
+  const [debouncedItemSelectorSearch, setDebouncedItemSelectorSearch] = useState('');
+  const [itemSelectorPage, setItemSelectorPage] = useState(0);
+  const [itemSelectorData, setItemSelectorData] = useState<PaginatedInventoryItems | null>(null);
+  const [itemSelectorLoading, setItemSelectorLoading] = useState(false);
+  const [itemSelectorError, setItemSelectorError] = useState<string | null>(null);
+  const [selectedItemCache, setSelectedItemCache] = useState<InventoryItem | null>(null);
+
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
@@ -92,6 +102,54 @@ export const InventoryReportsView: React.FC<InventoryReportsViewProps> = ({
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedItemSelectorSearch(itemSelectorSearch.trim());
+      setItemSelectorPage(0);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [itemSelectorSearch]);
+
+  const needsItemSelector =
+    subTab === 'stockLedger' || subTab === 'valuation' || subTab === 'purchaseSalesSummary';
+
+  useEffect(() => {
+    if (!activeOrgId || !needsItemSelector) return;
+    let cancelled = false;
+    const loadSelectorItems = async () => {
+      setItemSelectorLoading(true);
+      setItemSelectorError(null);
+      try {
+        const params = new URLSearchParams({
+          organizationId: activeOrgId,
+          page: String(itemSelectorPage),
+          size: '50',
+        });
+        if (debouncedItemSelectorSearch) {
+          params.set('search', debouncedItemSelectorSearch);
+        }
+        const res = await request('GET', `/api/inventory/items?${params.toString()}`);
+        if (!cancelled && res && Array.isArray(res.content)) {
+          setItemSelectorData(res as PaginatedInventoryItems);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setItemSelectorError(
+            err instanceof Error
+              ? err.message
+              : t('inventory.reports.itemSelectorLoadFailed', 'Failed to load items.')
+          );
+        }
+      } finally {
+        if (!cancelled) setItemSelectorLoading(false);
+      }
+    };
+    loadSelectorItems();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrgId, needsItemSelector, itemSelectorPage, debouncedItemSelectorSearch, request, t]);
 
   const loadReport = useCallback(async () => {
     if (!activeOrgId) return;
@@ -280,32 +338,82 @@ export const InventoryReportsView: React.FC<InventoryReportsViewProps> = ({
           </select>
         </div>
 
-        {(subTab === 'stockLedger' || subTab === 'valuation' || subTab === 'purchaseSalesSummary') && (
-          <div className="form-group">
-            <label htmlFor="rep-item">
-              {t('inventory.reports.itemFilter', 'Item')}{subTab === 'stockLedger' ? ' *' : ''}
-            </label>
-            <select
-              id="rep-item"
-              value={itemId}
-              onChange={(e) => {
-                setItemId(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">
-                {subTab === 'stockLedger'
-                  ? t('inventory.reports.selectItemPrompt', 'Select an item')
-                  : t('inventory.reports.allItems', 'All Items')}
-              </option>
-              {items.map((it) => (
-                <option key={it.id} value={it.id}>
-                  {it.sku ? `${it.sku} - ` : ''}{it.name}
+        {(subTab === 'stockLedger' || subTab === 'valuation' || subTab === 'purchaseSalesSummary') && (() => {
+          const baseItems = itemSelectorData ? itemSelectorData.content : items;
+          const activeItems = baseItems.filter((it) => it.active !== false);
+          const selectorOptions =
+            selectedItemCache && itemId === selectedItemCache.id && !activeItems.some((it) => it.id === selectedItemCache.id)
+              ? [selectedItemCache, ...activeItems]
+              : activeItems;
+          return (
+            <div className="form-group">
+              <label htmlFor="rep-item">
+                {t('inventory.reports.itemFilter', 'Item')}{subTab === 'stockLedger' ? ' *' : ''}
+              </label>
+              <input
+                type="search"
+                aria-label={t('inventory.reports.itemSearchPlaceholder', 'Filter items by SKU or name...')}
+                value={itemSelectorSearch}
+                onChange={(e) => setItemSelectorSearch(e.target.value)}
+                placeholder={t('inventory.reports.itemSearchPlaceholder', 'Filter items by SKU or name...')}
+                style={{ marginBottom: '6px' }}
+              />
+              <select
+                id="rep-item"
+                value={itemId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setItemId(nextId);
+                  setSelectedItemCache(selectorOptions.find((it) => it.id === nextId) || null);
+                  setPage(0);
+                }}
+              >
+                <option value="">
+                  {subTab === 'stockLedger'
+                    ? t('inventory.reports.selectItemPrompt', 'Select an item')
+                    : t('inventory.reports.allItems', 'All Items')}
                 </option>
-              ))}
-            </select>
-          </div>
-        )}
+                {selectorOptions.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.sku ? `${it.sku} - ` : ''}{it.name}
+                  </option>
+                ))}
+              </select>
+              {itemSelectorLoading && (
+                <small style={{ color: '#666' }}>{t('inventory.reports.loading', 'Loading report...')}</small>
+              )}
+              {itemSelectorError && (
+                <small style={{ color: '#b91c1c' }} role="alert">{itemSelectorError}</small>
+              )}
+              {!itemSelectorLoading && !itemSelectorError && itemSelectorData && activeItems.length === 0 && (
+                <small style={{ color: '#666' }}>{t('inventory.reports.itemSelectorEmpty', 'No matching items found.')}</small>
+              )}
+              {itemSelectorData && itemSelectorData.totalPages > 1 && (
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={itemSelectorPage === 0 || itemSelectorLoading}
+                    onClick={() => setItemSelectorPage((p) => Math.max(0, p - 1))}
+                  >
+                    {t('inventory.reports.prev', 'Previous')}
+                  </button>
+                  <small style={{ color: '#666' }}>
+                    {itemSelectorPage + 1} / {itemSelectorData.totalPages}
+                  </small>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={itemSelectorData.last || itemSelectorLoading}
+                    onClick={() => setItemSelectorPage((p) => p + 1)}
+                  >
+                    {t('inventory.reports.next', 'Next')}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {subTab === 'stockSummary' && (
           <>

@@ -332,7 +332,7 @@ describe('InventoryReportsView', () => {
     // Stock Ledger
     fireEvent.click(screen.getByRole('tab', { name: 'Stock Ledger' }));
     expect(await screen.findByText('Select an item to view its stock ledger.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Item/i), { target: { value: 'item-1' } });
+    fireEvent.change(screen.getByLabelText(/^Item/i), { target: { value: 'item-1' } });
     expect(await screen.findByText('SM-0010')).toBeInTheDocument();
     expect(screen.getByText('₹160.00')).toBeInTheDocument();
 
@@ -393,5 +393,142 @@ describe('InventoryReportsView', () => {
 
     await i18n.changeLanguage('mr');
     expect(await screen.findByRole('heading', { level: 3, name: /इन्व्हेंटरी अहवाल आणि सूचना/ })).toBeInTheDocument();
+  });
+
+  it('supports paginated and searchable item selection beyond 20 items in Stock Ledger', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth/me')) {
+        return Promise.resolve(new Response(JSON.stringify({ id: 'u1', fullName: 'Owner', email: 'owner@test.com' }), { status: 200 }));
+      }
+      if (url.includes('/api/organizations')) {
+        return Promise.resolve(new Response(JSON.stringify([{ id: 'org-1', businessName: 'Acme Corp', currentRole: 'OWNER', isActive: true }]), { status: 200 }));
+      }
+      if (url.includes('/api/inventory/items')) {
+        const isPage1 = url.includes('page=1');
+        const hasSearch = url.includes('search=Valve');
+        if (hasSearch) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                content: [
+                  {
+                    id: 'item-25',
+                    organizationId: 'org-1',
+                    sku: 'SKU-25',
+                    name: 'Brass Valve',
+                    itemType: 'STOCK',
+                    baseUnitId: 'u-pcs',
+                    baseUnitCode: 'PCS',
+                    purchasePrice: 50,
+                    sellingPrice: 80,
+                    reorderLevel: 5,
+                    active: true,
+                    version: 0,
+                  },
+                ],
+                page: 0,
+                size: 50,
+                totalElements: 1,
+                totalPages: 1,
+                last: true,
+              }),
+              { status: 200 }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              content: [
+                {
+                  id: isPage1 ? 'item-21' : 'item-1',
+                  organizationId: 'org-1',
+                  sku: isPage1 ? 'SKU-21' : 'SKU-1',
+                  name: isPage1 ? 'Item 21 Beyond Limit' : 'Steel Bolt',
+                  itemType: 'STOCK',
+                  baseUnitId: 'u-pcs',
+                  baseUnitCode: 'PCS',
+                  purchasePrice: 10,
+                  sellingPrice: 20,
+                  reorderLevel: 5,
+                  active: true,
+                  version: 0,
+                },
+              ],
+              page: isPage1 ? 1 : 0,
+              size: 50,
+              totalElements: 55,
+              totalPages: 2,
+              last: isPage1,
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes('/api/inventory/reports/stock-summary')) {
+        return Promise.resolve(new Response(JSON.stringify({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true }), { status: 200 }));
+      }
+      if (url.includes('/api/inventory/reports/stock-ledger')) {
+        const isItem25 = url.includes('itemId=item-25');
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              itemId: isItem25 ? 'item-25' : 'item-21',
+              itemSku: isItem25 ? 'SKU-25' : 'SKU-21',
+              itemName: isItem25 ? 'Brass Valve' : 'Item 21 Beyond Limit',
+              openingQuantity: 0,
+              openingValue: 0,
+              entries: {
+                content: [
+                  {
+                    movementId: 'mov-25',
+                    movementLineId: 'line-25',
+                    movementDate: '2026-04-10',
+                    movementNumber: isItem25 ? 'SM-0025' : 'SM-0021',
+                    movementType: 'PURCHASE_RECEIPT',
+                    status: 'POSTED',
+                    warehouseId: 'wh-1',
+                    warehouseCode: 'MAIN',
+                    inwardQuantity: 10,
+                    outwardQuantity: 0,
+                    unitCost: 50,
+                    movementValue: 500,
+                    runningQuantity: 10,
+                    runningValue: 500,
+                    notes: null,
+                  },
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 1,
+                totalPages: 1,
+                last: true,
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    });
+    globalThis.fetch = fetchMock;
+
+    renderReports();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Stock Ledger' }));
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument();
+
+    // Paginate to page 2 of item selector
+    const nextButtons = screen.getAllByRole('button', { name: 'Next' });
+    fireEvent.click(nextButtons[0]);
+    expect(await screen.findByText('SKU-21 - Item 21 Beyond Limit')).toBeInTheDocument();
+
+    // Search for an item beyond the first 20
+    fireEvent.change(screen.getByLabelText('Filter items by SKU or name...'), { target: { value: 'Valve' } });
+    expect(await screen.findByText('SKU-25 - Brass Valve')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Item/i), { target: { value: 'item-25' } });
+    expect(await screen.findByText('SM-0025')).toBeInTheDocument();
   });
 });

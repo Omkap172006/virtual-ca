@@ -305,6 +305,43 @@ class InventoryReportServiceTest {
     }
 
     @Test
+    void stockValuation_filtersTotalValuationByWarehouseAndItemForFifoAndWac() {
+        InventoryStockBalance balWh1 = makeBal(itemLowId, wh1Id, "5.0000", "500.0000");
+        InventoryStockBalance balWh2 = makeBal(itemLowId, wh2Id, "3.0000", "300.0000");
+
+        when(balRepo.sumQuantityAndValue(orgId, null))
+                .thenReturn(Collections.singletonList(new Object[]{new BigDecimal("10.0000"), new BigDecimal("1000.0000")}));
+        when(balRepo.sumQuantityAndValue(orgId, wh1Id))
+                .thenReturn(Collections.singletonList(new Object[]{new BigDecimal("7.0000"), new BigDecimal("700.0000")}));
+        when(balRepo.sumQuantityAndValueFiltered(orgId, null, itemLowId))
+                .thenReturn(Collections.singletonList(new Object[]{new BigDecimal("8.0000"), new BigDecimal("800.0000")}));
+        when(balRepo.sumQuantityAndValueFiltered(orgId, wh1Id, itemLowId))
+                .thenReturn(Collections.singletonList(new Object[]{new BigDecimal("5.0000"), new BigDecimal("500.0000")}));
+
+        when(balRepo.searchBalances(eq(orgId), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(balWh1, balWh2)));
+        when(balRepo.searchBalances(eq(orgId), eq(wh1Id), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(balWh1)));
+        when(balRepo.searchBalances(eq(orgId), isNull(), eq(itemLowId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(balWh1, balWh2)));
+        when(balRepo.searchBalances(eq(orgId), eq(wh1Id), eq(itemLowId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(balWh1)));
+        when(layerRepo.findRemainingLayersForValuation(eq(orgId), any(), any())).thenReturn(List.of());
+        when(jeLineRepo.sumPostedNetBalancesByAccountIds(eq(orgId), any())).thenReturn(List.of());
+
+        // FIFO: org-wide, warehouse-filtered, item-filtered, item+warehouse-filtered
+        assertEquals(0, new BigDecimal("1000.0000").compareTo(reportService.getStockValuation(orgId, null, null, 0, 20).totalValuation()));
+        assertEquals(0, new BigDecimal("700.0000").compareTo(reportService.getStockValuation(orgId, wh1Id, null, 0, 20).totalValuation()));
+        assertEquals(0, new BigDecimal("800.0000").compareTo(reportService.getStockValuation(orgId, null, itemLowId, 0, 20).totalValuation()));
+        assertEquals(0, new BigDecimal("500.0000").compareTo(reportService.getStockValuation(orgId, wh1Id, itemLowId, 0, 20).totalValuation()));
+
+        // WAC: item-filtered & item+warehouse-filtered
+        settings.setCostingMethod(InventoryCostingMethod.WEIGHTED_AVERAGE);
+        assertEquals(0, new BigDecimal("800.0000").compareTo(reportService.getStockValuation(orgId, null, itemLowId, 0, 20).totalValuation()));
+        assertEquals(0, new BigDecimal("500.0000").compareTo(reportService.getStockValuation(orgId, wh1Id, itemLowId, 0, 20).totalValuation()));
+    }
+
+    @Test
     void purchaseSalesSummary_andExportsCsvXlsxPdf_andRowLimitEnforced() {
         when(movLineRepo.aggregatePurchaseSalesSummary(orgId, null, null, null, null))
                 .thenReturn(List.of(

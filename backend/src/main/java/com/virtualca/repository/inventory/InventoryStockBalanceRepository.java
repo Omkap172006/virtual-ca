@@ -72,6 +72,18 @@ public interface InventoryStockBalanceRepository extends JpaRepository<Inventory
             @Param("warehouseId") UUID warehouseId);
 
     @Query("""
+            SELECT COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.totalValue), 0)
+            FROM InventoryStockBalance b
+            WHERE b.organizationId = :orgId
+              AND (:warehouseId IS NULL OR b.warehouseId = :warehouseId)
+              AND (:itemId IS NULL OR b.itemId = :itemId)
+            """)
+    List<Object[]> sumQuantityAndValueFiltered(
+            @Param("orgId") UUID organizationId,
+            @Param("warehouseId") UUID warehouseId,
+            @Param("itemId") UUID itemId);
+
+    @Query("""
             SELECT b.warehouseId, COUNT(DISTINCT b.itemId), COALESCE(SUM(b.quantityOnHand), 0), COALESCE(SUM(b.totalValue), 0)
             FROM InventoryStockBalance b
             WHERE b.organizationId = :orgId

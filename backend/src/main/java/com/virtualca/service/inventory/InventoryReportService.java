@@ -339,7 +339,9 @@ public class InventoryReportService {
         InventorySettings settings = settingsRepository.findByOrganizationId(organizationId).orElse(null);
         InventoryCostingMethod method = settings != null ? settings.getCostingMethod() : InventoryCostingMethod.WEIGHTED_AVERAGE;
 
-        List<Object[]> totalsRows = balanceRepository.sumQuantityAndValue(organizationId, warehouseId);
+        List<Object[]> totalsRows = itemId != null
+                ? balanceRepository.sumQuantityAndValueFiltered(organizationId, warehouseId, itemId)
+                : balanceRepository.sumQuantityAndValue(organizationId, warehouseId);
         BigDecimal totalValuation = (!totalsRows.isEmpty() && totalsRows.get(0) != null)
                 ? toBigDecimal(totalsRows.get(0)[1])
                 : BigDecimal.ZERO;
