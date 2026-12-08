@@ -15,15 +15,21 @@ import com.virtualca.service.accounting.ArApExportService;
 import com.virtualca.service.accounting.ArApReportService;
 import com.virtualca.service.accounting.ArApSettlementService;
 import com.virtualca.service.accounting.CustomerSupplierService;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -268,6 +274,217 @@ class ArApReportPostgresIntegrationTest {
             assertEquals(0, new BigDecimal("123.0000").compareTo(
                     docRepo.findByIdAndOrganizationId(invDueToday.getId(), orgA.getId()).orElseThrow().getOutstandingAmount()));
         }
+    }
+
+    @Test
+    void accountStatementOpeningRollforwardSupplierRcmSameDateAndExports_verifiedOnRealPostgres() throws Exception {
+        String jdbcUrl = System.getenv("TEST_POSTGRES_JDBC_URL");
+        Assumptions.assumeTrue(jdbcUrl != null && !jdbcUrl.isBlank(),
+                "TEST_POSTGRES_JDBC_URL not set; skipping live PostgreSQL Stage 9D.1 test");
+        String dbUser = System.getenv("TEST_POSTGRES_USER") != null ? System.getenv("TEST_POSTGRES_USER") : "postgres";
+        String dbPass = System.getenv("TEST_POSTGRES_PASSWORD") != null ? System.getenv("TEST_POSTGRES_PASSWORD") : "postgres";
+
+        Flyway.configure().dataSource(jdbcUrl, dbUser, dbPass).locations("classpath:db/migration").load().migrate();
+
+        try (ConfigurableApplicationContext ctx = SpringApplication.run(
+                com.virtualca.VirtualCaApplication.class,
+                "--server.port=0",
+                "--spring.datasource.url=" + jdbcUrl,
+                "--spring.datasource.username=" + dbUser,
+                "--spring.datasource.password=" + dbPass,
+                "--spring.jpa.hibernate.ddl-auto=validate")) {
+
+            OrganizationRepository orgRepo = ctx.getBean(OrganizationRepository.class);
+            FinancialYearRepository fyRepo = ctx.getBean(FinancialYearRepository.class);
+            AccountingPeriodRepository periodRepo = ctx.getBean(AccountingPeriodRepository.class);
+            CustomerRepository custRepo = ctx.getBean(CustomerRepository.class);
+            SupplierRepository suppRepo = ctx.getBean(SupplierRepository.class);
+            AccountingVoucherRepository voucherRepo = ctx.getBean(AccountingVoucherRepository.class);
+            GstDocumentRepository docRepo = ctx.getBean(GstDocumentRepository.class);
+            ArApSettlementService settlementService = ctx.getBean(ArApSettlementService.class);
+            ArApReportService reportService = ctx.getBean(ArApReportService.class);
+            ArApExportService exportService = ctx.getBean(ArApExportService.class);
+
+            Organization org = createOrg(orgRepo, "9D1 Statement Org");
+            setupOpenPeriod(fyRepo, periodRepo, org.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31));
+
+            LocalDate fromDate = LocalDate.of(2026, 6, 1);
+            LocalDate toDate = LocalDate.of(2026, 6, 30);
+
+            // A & C: Customer with non-zero opening balance + pre-fromDate, same-date, post-toDate, and excluded statuses
+            Customer cust = custRepo.saveAndFlush(Customer.builder()
+                    .organizationId(org.getId()).customerCode("=C-9D1").name("+Stmt Customer")
+                    .openingBalance(new BigDecimal("500.0000")).build());
+
+            // Pre-fromDate: +300 invoice, -100 receipt => periodOpening = 500 + 300 - 100 = 700.0000
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_INVOICE, "INV-PRE",
+                    LocalDate.of(2026, 5, 15), LocalDate.of(2026, 5, 25), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                    false, "300.0000", "300.0000");
+            savePostedVoucher(voucherRepo, org.getId(), "RV-PRE", VoucherType.RECEIPT, cust.getId(), null,
+                    LocalDate.of(2026, 5, 20), "100.0000");
+
+            // Same-date (2026-06-10) transactions in deterministic creation order:
+            // 1) +400 invoice (with formula-like notes to verify CSV/XLSX formula escaping) -> running 1100.0000
+            GstDocument invSd1 = savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_INVOICE, "INV-SD-1",
+                    LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 20), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                    false, "400.0000", "400.0000");
+            invSd1.setNotes("=1+1");
+            docRepo.saveAndFlush(invSd1);
+            Thread.sleep(5);
+            // 2) +150 debit note -> running 1250.0000
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_DEBIT_NOTE, "SDN-SD-2",
+                    LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 20), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                    false, "150.0000", "150.0000");
+            Thread.sleep(5);
+            // 3) -200 receipt -> running 1050.0000
+            savePostedVoucher(voucherRepo, org.getId(), "RV-SD-3", VoucherType.RECEIPT, cust.getId(), null,
+                    LocalDate.of(2026, 6, 10), "200.0000");
+            Thread.sleep(5);
+            // 4) -50 credit note -> running 1000.0000
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_CREDIT_NOTE, "SCN-SD-4",
+                    LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 10), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                    false, "50.0000", "50.0000");
+
+            // Excluded statuses inside period: DRAFT, CANCELLED, REVERSED
+            for (GstDocumentStatus st : List.of(GstDocumentStatus.DRAFT, GstDocumentStatus.CANCELLED, GstDocumentStatus.REVERSED)) {
+                GstDocument excl = savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_INVOICE, "INV-" + st.name(),
+                        LocalDate.of(2026, 6, 12), LocalDate.of(2026, 6, 20), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                        false, "888.0000", "888.0000");
+                excl.setStatus(st);
+                docRepo.saveAndFlush(excl);
+            }
+
+            // Post-toDate transaction -> must be excluded from [2026-06-01, 2026-06-30]
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.SALES_INVOICE, "INV-POST",
+                    LocalDate.of(2026, 7, 5), LocalDate.of(2026, 7, 15), GstPartyType.CUSTOMER, cust.getId(), cust.getName(),
+                    false, "999.0000", "999.0000");
+
+            ArApAccountStatementDto custStmt1 = reportService.getAccountStatement(
+                    org.getId(), ArApPartyType.CUSTOMER, cust.getId(), fromDate, toDate);
+            ArApAccountStatementDto custStmt2 = reportService.getAccountStatement(
+                    org.getId(), ArApPartyType.CUSTOMER, cust.getId(), fromDate, toDate);
+
+            assertEquals(0, new BigDecimal("700.0000").compareTo(custStmt1.openingBalance()));
+            assertEquals(0, new BigDecimal("550.0000").compareTo(custStmt1.totalDebits()));
+            assertEquals(0, new BigDecimal("250.0000").compareTo(custStmt1.totalCredits()));
+            assertEquals(0, new BigDecimal("1000.0000").compareTo(custStmt1.closingBalance()));
+            assertEquals(0, custStmt1.openingBalance().add(custStmt1.totalDebits()).subtract(custStmt1.totalCredits())
+                    .compareTo(custStmt1.closingBalance()));
+
+            assertEquals(4, custStmt1.lines().size());
+            assertEquals(List.of("INV-SD-1", "SDN-SD-2", "RV-SD-3", "SCN-SD-4"),
+                    custStmt1.lines().stream().map(ArApStatementLineDto::referenceNumber).toList());
+            assertEquals(custStmt1.lines().stream().map(ArApStatementLineDto::referenceNumber).toList(),
+                    custStmt2.lines().stream().map(ArApStatementLineDto::referenceNumber).toList());
+
+            assertEquals(0, new BigDecimal("1100.0000").compareTo(custStmt1.lines().get(0).runningBalance()));
+            assertEquals(4, custStmt1.lines().get(0).runningBalance().scale());
+            assertEquals(0, new BigDecimal("1250.0000").compareTo(custStmt1.lines().get(1).runningBalance()));
+            assertEquals(0, new BigDecimal("1050.0000").compareTo(custStmt1.lines().get(2).runningBalance()));
+            assertEquals(0, new BigDecimal("1000.0000").compareTo(custStmt1.lines().get(3).runningBalance()));
+
+            // B: Supplier statement with non-zero opening balance, RCM Purchase Bill, normal PDN, Payment + Allocation, Purchase CN
+            Supplier supp = suppRepo.saveAndFlush(Supplier.builder()
+                    .organizationId(org.getId()).supplierCode("S-9D1").name("Stmt Supplier")
+                    .openingBalance(new BigDecimal("200.0000")).build());
+
+            // RCM Purchase Bill: taxable 1000, grand 1180 -> must use 1000.0000 (+1000 -> 1200)
+            GstDocument rcmPb = savePostedDoc(docRepo, org.getId(), GstDocumentType.PURCHASE_BILL, "PB-RCM-9D1",
+                    LocalDate.of(2026, 6, 5), LocalDate.of(2026, 6, 15), GstPartyType.SUPPLIER, supp.getId(), supp.getName(),
+                    true, "1000.0000", "1180.0000");
+            Thread.sleep(5);
+            // Normal Purchase Debit Note: taxable 100, grand 118 -> must use 118.0000 (+118 -> 1318)
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.PURCHASE_DEBIT_NOTE, "PDN-9D1",
+                    LocalDate.of(2026, 6, 8), LocalDate.of(2026, 6, 18), GstPartyType.SUPPLIER, supp.getId(), supp.getName(),
+                    false, "100.0000", "118.0000");
+            Thread.sleep(5);
+            // Payment voucher: 400.0000 (-400 -> 918)
+            AccountingVoucher pmt = savePostedVoucher(voucherRepo, org.getId(), "PV-9D1", VoucherType.PAYMENT, null, supp.getId(),
+                    LocalDate.of(2026, 6, 12), "400.0000");
+            Thread.sleep(5);
+            // Purchase Credit Note: 150.0000 (-150 -> 768)
+            savePostedDoc(docRepo, org.getId(), GstDocumentType.PURCHASE_CREDIT_NOTE, "PCN-9D1",
+                    LocalDate.of(2026, 6, 14), LocalDate.of(2026, 6, 14), GstPartyType.SUPPLIER, supp.getId(), supp.getName(),
+                    false, "150.0000", "150.0000");
+
+            // Allocate payment to RCM bill -> must appear in allocations WITHOUT double-counting in runningBalance
+            alloc(settlementService, org.getId(), ArApPartyType.SUPPLIER, supp.getId(), pmt.getId(), rcmPb.getId(), "400.0000", LocalDate.of(2026, 6, 13));
+
+            ArApAccountStatementDto suppStmt = reportService.getAccountStatement(
+                    org.getId(), ArApPartyType.SUPPLIER, supp.getId(), fromDate, toDate);
+            assertEquals(0, new BigDecimal("200.0000").compareTo(suppStmt.openingBalance()));
+            assertEquals(0, new BigDecimal("1118.0000").compareTo(suppStmt.totalDebits()));
+            assertEquals(0, new BigDecimal("550.0000").compareTo(suppStmt.totalCredits()));
+            assertEquals(0, new BigDecimal("768.0000").compareTo(suppStmt.closingBalance()));
+            assertEquals(1, suppStmt.allocations().size());
+            assertEquals(0, new BigDecimal("1000.0000").compareTo(suppStmt.lines().get(0).debitAmount()));
+            assertEquals(0, new BigDecimal("1200.0000").compareTo(suppStmt.lines().get(0).runningBalance()));
+            assertEquals(0, new BigDecimal("768.0000").compareTo(suppStmt.lines().get(3).runningBalance()));
+
+            // D: Party-statement exports (CSV, XLSX, PDF) + formula escaping + empty statement
+            byte[] csvBytes = exportService.exportReport(
+                    org.getId(), "party-statement", ExportFormat.CSV, ArApPartyType.CUSTOMER, cust.getId(),
+                    toDate, null, false, false, "ALL", null, 0, fromDate, toDate);
+            String csv = new String(csvBytes, StandardCharsets.UTF_8);
+            assertTrue(csv.contains("+Stmt Customer"));
+            assertTrue(csv.contains("=C-9D1"));
+            assertTrue(csv.contains("'=1+1"), "CSV must neutralize leading '=' formula in cell");
+            assertTrue(csv.contains("2026-06-01 to 2026-06-30"));
+            assertTrue(csv.contains("700.0000"));
+            assertTrue(csv.contains("1000.0000"));
+            assertTrue(csv.contains("INV-SD-1"));
+
+            byte[] xlsxBytes = exportService.exportReport(
+                    org.getId(), "party-statement", ExportFormat.XLSX, ArApPartyType.CUSTOMER, cust.getId(),
+                    toDate, null, false, false, "ALL", null, 0, fromDate, toDate);
+            try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsxBytes))) {
+                assertTrue(wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue().contains("+Stmt Customer"));
+                assertEquals("700.0000", wb.getSheetAt(0).getRow(3).getCell(6).getStringCellValue());
+                assertEquals("INV-SD-1", wb.getSheetAt(0).getRow(4).getCell(2).getStringCellValue());
+                assertEquals("'=1+1", wb.getSheetAt(0).getRow(4).getCell(3).getStringCellValue());
+                assertEquals("1000.0000", wb.getSheetAt(0).getRow(8).getCell(6).getStringCellValue());
+            }
+
+            byte[] pdfBytes = exportService.exportReport(
+                    org.getId(), "party-statement", ExportFormat.PDF, ArApPartyType.CUSTOMER, cust.getId(),
+                    toDate, null, false, false, "ALL", null, 0, fromDate, toDate);
+            try (PdfReader reader = new PdfReader(pdfBytes)) {
+                String pdfText = new PdfTextExtractor(reader).getTextFromPage(1);
+                assertTrue(pdfText.contains("+Stmt Customer"));
+                assertTrue(pdfText.contains("700.0000"));
+                assertTrue(pdfText.contains("1000.0000"));
+                assertTrue(pdfText.contains("INV-SD-1"));
+            }
+
+            // Empty statement handling
+            Customer emptyCust = custRepo.saveAndFlush(Customer.builder()
+                    .organizationId(org.getId()).customerCode("C-EMPTY").name("Empty Cust")
+                    .openingBalance(new BigDecimal("50.0000")).build());
+            ArApAccountStatementDto emptyStmt = reportService.getAccountStatement(
+                    org.getId(), ArApPartyType.CUSTOMER, emptyCust.getId(), fromDate, toDate);
+            assertTrue(emptyStmt.lines().isEmpty());
+            assertEquals(0, new BigDecimal("50.0000").compareTo(emptyStmt.openingBalance()));
+            assertEquals(0, new BigDecimal("50.0000").compareTo(emptyStmt.closingBalance()));
+            byte[] emptyCsv = exportService.exportReport(
+                    org.getId(), "party-statement", ExportFormat.CSV, ArApPartyType.CUSTOMER, emptyCust.getId(),
+                    toDate, null, false, false, "ALL", null, 0, fromDate, toDate);
+            assertTrue(new String(emptyCsv, StandardCharsets.UTF_8).contains("50.0000"));
+        }
+    }
+
+    private static AccountingVoucher savePostedVoucher(AccountingVoucherRepository repo, UUID orgId, String number,
+                                                       VoucherType type, UUID custId, UUID suppId,
+                                                       LocalDate date, String amount) {
+        AccountingVoucher v = new AccountingVoucher();
+        v.setOrganizationId(orgId);
+        v.setVoucherNumber(number);
+        v.setVoucherType(type);
+        v.setVoucherDate(date);
+        v.setCustomerId(custId);
+        v.setSupplierId(suppId);
+        v.setAmount(new BigDecimal(amount));
+        v.setStatus("POSTED");
+        return repo.saveAndFlush(v);
     }
 
     private static Organization createOrg(OrganizationRepository repo, String name) {
