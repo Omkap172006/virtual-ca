@@ -32,6 +32,7 @@ import {
 } from './accounting/FinancialReportsView';
 import { FinancialYearView } from './accounting/FinancialYearView';
 import { CustomerSupplierView } from './accounting/CustomerSupplierView';
+import { ArApReportsView } from './accounting/ArApReportsView';
 
 export const Accounting: React.FC = () => {
   const { t } = useTranslation();
@@ -497,6 +498,12 @@ export const Accounting: React.FC = () => {
         >
           👥 {t('accounting.nav.parties', 'Customers & Suppliers')}
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'ar-ap' ? 'active' : ''}`}
+          onClick={() => setActiveTab('ar-ap')}
+        >
+          ⏳ {t('accounting.nav.arAp', 'AR/AP & Aging')}
+        </button>
       </div>
 
       {/* Tab Panels */}
@@ -632,6 +639,13 @@ export const Accounting: React.FC = () => {
             onFetchSupplierLedger={handleFetchSupplierLedger}
             onExportCsv={handleExportCsv}
             onExport={handleExport}
+          />
+        )}
+
+        {activeTab === 'ar-ap' && activeOrgId && (
+          <ArApReportsView
+            organizationId={activeOrgId}
+            currencySymbol={currencySymbol}
           />
         )}
       </div>
