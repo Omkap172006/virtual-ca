@@ -57,6 +57,25 @@ public class ArApExportService {
                                String msmeFilter,
                                ArApAgingBucket agingBucket,
                                int alertThresholdDays) {
+        return exportReport(organizationId, reportType, format, partyType, partyId, asOfDate,
+                search, overdueOnly, msmeOnly, msmeFilter, agingBucket, alertThresholdDays, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportReport(UUID organizationId,
+                               String reportType,
+                               ExportFormat format,
+                               ArApPartyType partyType,
+                               UUID partyId,
+                               LocalDate asOfDate,
+                               String search,
+                               boolean overdueOnly,
+                               boolean msmeOnly,
+                               String msmeFilter,
+                               ArApAgingBucket agingBucket,
+                               int alertThresholdDays,
+                               LocalDate fromDate,
+                               LocalDate toDate) {
         LocalDate effectiveAsOf = asOfDate != null ? asOfDate : LocalDate.now();
         String normalizedType = reportType == null ? "" : reportType.trim().toLowerCase(Locale.ROOT);
         ExportTable table = switch (normalizedType) {
@@ -68,9 +87,11 @@ public class ArApExportService {
                     organizationId, partyType, partyId, effectiveAsOf, search, overdueOnly, msmeOnly, agingBucket);
             case "msme-suppliers" -> buildMsmeTable(
                     organizationId, effectiveAsOf, msmeFilter, overdueOnly, alertThresholdDays, search);
+            case "party-statement" -> buildPartyStatementTable(
+                    organizationId, partyType, partyId, fromDate, toDate != null ? toDate : effectiveAsOf);
             default -> throw new IllegalArgumentException(
                     "Unsupported AR/AP reportType: " + reportType
-                            + ". Supported: receivables-aging, payables-aging, outstanding-documents, msme-suppliers");
+                            + ". Supported: receivables-aging, payables-aging, outstanding-documents, msme-suppliers, party-statement");
         };
 
         return switch (format) {
@@ -78,6 +99,41 @@ public class ArApExportService {
             case XLSX -> renderXlsx(table);
             case PDF -> renderPdf(table);
         };
+    }
+
+    private ExportTable buildPartyStatementTable(UUID orgId,
+                                                 ArApPartyType partyType,
+                                                 UUID partyId,
+                                                 LocalDate fromDate,
+                                                 LocalDate toDate) {
+        ArApAccountStatementDto stmt = reportService.getAccountStatement(orgId, partyType, partyId, fromDate, toDate);
+        enforceRowLimit(stmt.lines().size());
+        String currency = stmt.currency();
+        List<String> headers = List.of(
+                "Date", "Type", "Reference #", "Description",
+                "Debit (" + currency + ")", "Credit (" + currency + ")", "Running Balance (" + currency + ")");
+        List<List<String>> rows = new ArrayList<>();
+        rows.add(List.of(
+                fromDate != null ? fromDate.toString() : "",
+                "OPENING_BALANCE", "", "Opening Balance",
+                "", "", bd(stmt.openingBalance())));
+        for (ArApStatementLineDto line : stmt.lines()) {
+            rows.add(List.of(
+                    String.valueOf(line.transactionDate()), s(line.entryType()),
+                    s(line.referenceNumber()), s(line.description()),
+                    bd(line.debitAmount()), bd(line.creditAmount()), bd(line.runningBalance())));
+        }
+        rows.add(List.of(
+                "CLOSING_BALANCE", "", "", "Total / Closing Balance",
+                bd(stmt.totalDebits()), bd(stmt.totalCredits()), bd(stmt.closingBalance())));
+
+        String title = "Party Account Statement - " + s(stmt.partyName()) + " (" + s(stmt.partyCode()) + ")";
+        String subtitle = "Generated on: " + LocalDate.now() + " | Currency: " + currency
+                + " | Period: " + (fromDate != null ? fromDate : "Inception") + " to " + stmt.toDate()
+                + " | Open Docs: " + bd(stmt.totalOutstandingDocuments())
+                + " | Unallocated Advances: " + bd(stmt.unallocatedAdvances())
+                + " | Available Credit Notes: " + bd(stmt.availableCreditNotes());
+        return new ExportTable(title, subtitle, headers, rows);
     }
 
     private ExportTable buildPartyAgingTable(UUID orgId,

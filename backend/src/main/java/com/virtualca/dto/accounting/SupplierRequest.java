@@ -1,5 +1,6 @@
 package com.virtualca.dto.accounting;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -30,6 +31,10 @@ public class SupplierRequest {
     private BigDecimal openingBalance = BigDecimal.ZERO;
     private String paymentTerms;
     private UUID payableAccountId;
+    @JsonProperty("isMsme")
+    private boolean isMsme = false;
+    @Size(max = 30)
+    private String msmeUdyamNumber;
 
     public SupplierRequest() {}
 
@@ -75,4 +80,10 @@ public class SupplierRequest {
     public void setPaymentTerms(String paymentTerms) { this.paymentTerms = paymentTerms; }
     public UUID getPayableAccountId() { return payableAccountId; }
     public void setPayableAccountId(UUID payableAccountId) { this.payableAccountId = payableAccountId; }
+    @JsonProperty("isMsme")
+    public boolean isMsme() { return isMsme; }
+    @JsonProperty("isMsme")
+    public void setMsme(boolean msme) { isMsme = msme; }
+    public String getMsmeUdyamNumber() { return msmeUdyamNumber; }
+    public void setMsmeUdyamNumber(String msmeUdyamNumber) { this.msmeUdyamNumber = msmeUdyamNumber; }
 }

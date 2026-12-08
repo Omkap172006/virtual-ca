@@ -66,6 +66,8 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
   const [creditLimit, setCreditLimit] = useState<number | string>('');
   const [openingBalance, setOpeningBalance] = useState<number | string>('');
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
+  const [isMsme, setIsMsme] = useState(false);
+  const [msmeUdyamNumber, setMsmeUdyamNumber] = useState('');
   const [billingAddress, setBillingAddress] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [linkedAccountId, setLinkedAccountId] = useState('');
@@ -147,6 +149,8 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
     setCreditLimit('');
     setOpeningBalance('');
     setPaymentTerms('Net 30');
+    setIsMsme(false);
+    setMsmeUdyamNumber('');
     setBillingAddress('');
     setShippingAddress('');
     setLinkedAccountId('');
@@ -171,6 +175,8 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
     setCreditLimit((party as Customer).creditLimit != null ? (party as Customer).creditLimit! : '');
     setOpeningBalance(party.openingBalance != null ? party.openingBalance : '');
     setPaymentTerms(party.paymentTerms || 'Net 30');
+    setIsMsme(Boolean((party as Supplier).isMsme));
+    setMsmeUdyamNumber((party as Supplier).msmeUdyamNumber || '');
     setBillingAddress(party.billingAddress || party.address || '');
     setShippingAddress((party as Customer).shippingAddress || '');
     setLinkedAccountId(
@@ -223,6 +229,8 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
         }
       } else {
         payload.payableAccountId = linkedAccountId || undefined;
+        payload.isMsme = isMsme;
+        payload.msmeUdyamNumber = isMsme && msmeUdyamNumber.trim() ? msmeUdyamNumber.trim().toUpperCase() : null;
 
         if (editingPartyId) {
           await onUpdateSupplier(editingPartyId, payload);
@@ -429,6 +437,20 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
                         {item.paymentTerms && (
                           <div style={{ fontSize: '0.75rem', color: '#888' }}>
                             Terms: {item.paymentTerms}
+                          </div>
+                        )}
+                        {activeTab === 'SUPPLIERS' && (
+                          <div style={{ fontSize: '0.75rem', marginTop: '0.15rem' }}>
+                            {(item as Supplier).isMsme ? (
+                              <span style={{ padding: '0.1rem 0.45rem', borderRadius: '999px', background: '#FFF7ED', color: '#C2410C', fontWeight: 600 }}>
+                                {t('accounting.parties.msmeBadge', 'MSME')}
+                                {(item as Supplier).msmeUdyamNumber ? ` • ${(item as Supplier).msmeUdyamNumber}` : ''}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#9CA3AF' }}>
+                                {t('accounting.parties.nonMsmeBadge', 'Non-MSME')}
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -720,6 +742,34 @@ export const CustomerSupplierView: React.FC<CustomerSupplierViewProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {activeTab === 'SUPPLIERS' && (
+                  <div className="form-row-2" style={{ marginBottom: '0.75rem', padding: '0.65rem', background: '#FFF7ED', borderRadius: '8px', border: '1px solid #FED7AA' }}>
+                    <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: 0 }}>
+                      <input
+                        id="supplier-is-msme"
+                        type="checkbox"
+                        checked={isMsme}
+                        onChange={(e) => setIsMsme(e.target.checked)}
+                      />
+                      <label htmlFor="supplier-is-msme" style={{ marginBottom: 0, cursor: 'pointer' }}>
+                        {t('accounting.parties.isMsmeLabel', 'Registered MSME Supplier (Informational)')}
+                      </label>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label htmlFor="supplier-udyam">{t('accounting.parties.udyamLabel', 'Udyam Registration Number')}</label>
+                      <input
+                        id="supplier-udyam"
+                        type="text"
+                        className="form-control font-mono"
+                        disabled={!isMsme}
+                        value={msmeUdyamNumber}
+                        onChange={(e) => setMsmeUdyamNumber(e.target.value)}
+                        placeholder="UDYAM-MH-01-0001234"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label>{t('accounting.parties.linkedAccount', 'Linked Ledger Account')}</label>

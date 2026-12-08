@@ -1,5 +1,6 @@
 package com.virtualca.dto.accounting;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -27,6 +28,9 @@ public class SupplierResponse {
     private String payableAccountCode;
     private String payableAccountName;
     private BigDecimal outstandingBalance = BigDecimal.ZERO;
+    @JsonProperty("isMsme")
+    private boolean isMsme;
+    private String msmeUdyamNumber;
     private boolean isActive;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -90,6 +94,12 @@ public class SupplierResponse {
     public void setPayableAccountName(String payableAccountName) { this.payableAccountName = payableAccountName; }
     public BigDecimal getOutstandingBalance() { return outstandingBalance != null ? outstandingBalance : BigDecimal.ZERO; }
     public void setOutstandingBalance(BigDecimal outstandingBalance) { this.outstandingBalance = outstandingBalance; }
+    @JsonProperty("isMsme")
+    public boolean isMsme() { return isMsme; }
+    @JsonProperty("isMsme")
+    public void setMsme(boolean msme) { isMsme = msme; }
+    public String getMsmeUdyamNumber() { return msmeUdyamNumber; }
+    public void setMsmeUdyamNumber(String msmeUdyamNumber) { this.msmeUdyamNumber = msmeUdyamNumber; }
     public boolean isActive() { return isActive; }
     public void setActive(boolean active) { isActive = active; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

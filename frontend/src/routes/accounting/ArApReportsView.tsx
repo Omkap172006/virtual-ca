@@ -1,23 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
+import { Customer, Supplier } from '../../types/accounting';
 import {
+  ArApAccountStatementDto,
   ArApAgingBucket,
   ArApAgingSummaryDto,
+  ArApCreditExposureReportDto,
   ArApMsmeReportDto,
   ArApOutstandingDocumentDto,
   ArApPartyAgingDetailDto,
   ArApPartyAgingRowDto,
   ArApPartyType,
+  ArApReconciliationReportDto,
   PaginatedResponse,
 } from '../../types/arap';
 
 interface ArApReportsViewProps {
   organizationId: string;
   currencySymbol: string;
+  canManage?: boolean;
+  customers?: Customer[];
+  suppliers?: Supplier[];
 }
 
-type ReportSection = 'receivables' | 'payables' | 'msme';
+type ReportSection = 'receivables' | 'payables' | 'msme' | 'credit-exposure' | 'statements' | 'reconciliation';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -29,6 +36,9 @@ const formatInr = (val: number | undefined | null, symbol = '₹') => {
 export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
   organizationId,
   currencySymbol,
+  canManage = false,
+  customers = [],
+  suppliers = [],
 }) => {
   const { t } = useTranslation();
   const { request, downloadFile } = useApi();
@@ -45,6 +55,14 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
   const [partyPage, setPartyPage] = useState<number>(0);
   const [docPage, setDocPage] = useState<number>(0);
   const [msmePage, setMsmePage] = useState<number>(0);
+  const [exposurePage, setExposurePage] = useState<number>(0);
+  const [exceededOnly, setExceededOnly] = useState<boolean>(false);
+  const [reconPage, setReconPage] = useState<number>(0);
+  const [discrepanciesOnly, setDiscrepanciesOnly] = useState<boolean>(false);
+  const [stmtPartyType, setStmtPartyType] = useState<ArApPartyType>('CUSTOMER');
+  const [stmtPartyId, setStmtPartyId] = useState<string>('');
+  const [stmtFromDate, setStmtFromDate] = useState<string>('');
+  const [stmtToDate, setStmtToDate] = useState<string>(todayIso());
 
   const [loading, setLoading] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
@@ -54,9 +72,22 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
   const [parties, setParties] = useState<PaginatedResponse<ArApPartyAgingRowDto> | null>(null);
   const [documents, setDocuments] = useState<PaginatedResponse<ArApOutstandingDocumentDto> | null>(null);
   const [msmeReport, setMsmeReport] = useState<ArApMsmeReportDto | null>(null);
+  const [creditExposure, setCreditExposure] = useState<ArApCreditExposureReportDto | null>(null);
+  const [statement, setStatement] = useState<ArApAccountStatementDto | null>(null);
+  const [reconciliation, setReconciliation] = useState<ArApReconciliationReportDto | null>(null);
 
   const [selectedPartyDetail, setSelectedPartyDetail] = useState<ArApPartyAgingDetailDto | null>(null);
+  const [detailPage, setDetailPage] = useState<number>(0);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
+
+  const stmtPartyOptions = stmtPartyType === 'CUSTOMER' ? customers : suppliers;
+  useEffect(() => {
+    if (stmtPartyOptions.length > 0 && !stmtPartyOptions.some((p) => p.id === stmtPartyId)) {
+      setStmtPartyId(stmtPartyOptions[0].id);
+    } else if (stmtPartyOptions.length === 0) {
+      setStmtPartyId('');
+    }
+  }, [stmtPartyType, stmtPartyOptions, stmtPartyId]);
 
   const loadData = useCallback(async () => {
     if (!organizationId) return;
@@ -76,6 +107,42 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
         if (search.trim()) params.set('search', search.trim());
         const res = await request('GET', `/api/accounting/ar-ap/reports/msme-suppliers?${params.toString()}`);
         setMsmeReport(res);
+      } else if (section === 'credit-exposure') {
+        const params = new URLSearchParams({
+          organizationId,
+          asOfDate,
+          exceededOnly: String(exceededOnly),
+          page: String(exposurePage),
+          size: '10',
+        });
+        if (search.trim()) params.set('search', search.trim());
+        const res = await request('GET', `/api/accounting/ar-ap/reports/credit-exposure?${params.toString()}`);
+        setCreditExposure(res);
+      } else if (section === 'statements') {
+        if (!stmtPartyId) {
+          setStatement(null);
+        } else {
+          const params = new URLSearchParams({
+            organizationId,
+            partyType: stmtPartyType,
+            partyId: stmtPartyId,
+            toDate: stmtToDate || asOfDate,
+          });
+          if (stmtFromDate) params.set('fromDate', stmtFromDate);
+          const res = await request('GET', `/api/accounting/ar-ap/reports/statement?${params.toString()}`);
+          setStatement(res);
+        }
+      } else if (section === 'reconciliation') {
+        if (canManage) {
+          const params = new URLSearchParams({
+            organizationId,
+            discrepanciesOnly: String(discrepanciesOnly),
+            page: String(reconPage),
+            size: '10',
+          });
+          const res = await request('GET', `/api/accounting/ar-ap/reports/reconciliation?${params.toString()}`);
+          setReconciliation(res);
+        }
       } else {
         const partyType: ArApPartyType = section === 'receivables' ? 'CUSTOMER' : 'SUPPLIER';
         const summaryPath =
@@ -137,6 +204,15 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
     partyPage,
     docPage,
     msmePage,
+    exposurePage,
+    exceededOnly,
+    reconPage,
+    discrepanciesOnly,
+    stmtPartyType,
+    stmtPartyId,
+    stmtFromDate,
+    stmtToDate,
+    canManage,
     request,
     t,
   ]);
@@ -145,7 +221,7 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
     loadData();
   }, [loadData]);
 
-  const handleOpenPartyDetail = async (partyType: ArApPartyType, partyId: string) => {
+  const handleOpenPartyDetail = async (partyType: ArApPartyType, partyId: string, page = 0) => {
     setDetailLoading(true);
     setError(null);
     try {
@@ -154,11 +230,12 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
         partyType,
         partyId,
         asOfDate,
-        page: '0',
-        size: '10',
+        page: String(page),
+        size: '5',
       });
       const detail = await request('GET', `/api/accounting/ar-ap/reports/party-aging?${params.toString()}`);
       setSelectedPartyDetail(detail);
+      setDetailPage(page);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('accounting.arAp.loadError', 'Failed to load party details.'));
     } finally {
@@ -167,7 +244,7 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
   };
 
   const handleExport = async (
-    reportType: 'receivables-aging' | 'payables-aging' | 'outstanding-documents' | 'msme-suppliers',
+    reportType: 'receivables-aging' | 'payables-aging' | 'outstanding-documents' | 'msme-suppliers' | 'party-statement',
     format: 'csv' | 'xlsx' | 'pdf'
   ) => {
     setExporting(true);
@@ -182,7 +259,12 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
         msmeFilter,
         alertThresholdDays: String(Math.max(0, alertThresholdDays)),
       });
-      if (section !== 'msme') {
+      if (reportType === 'party-statement') {
+        params.set('partyType', stmtPartyType);
+        params.set('partyId', stmtPartyId);
+        if (stmtFromDate) params.set('fromDate', stmtFromDate);
+        if (stmtToDate) params.set('toDate', stmtToDate);
+      } else if (section !== 'msme') {
         params.set('partyType', section === 'receivables' ? 'CUSTOMER' : 'SUPPLIER');
       }
       if (search.trim()) params.set('search', search.trim());
@@ -281,6 +363,53 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
           >
             {t('accounting.arAp.tabs.msme', 'MSME Suppliers')}
           </button>
+          <button
+            type="button"
+            onClick={() => { setSection('credit-exposure'); setExposurePage(0); }}
+            style={{
+              padding: '0.5rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid #FF6600',
+              background: section === 'credit-exposure' ? '#FF6600' : '#FFFFFF',
+              color: section === 'credit-exposure' ? '#FFFFFF' : '#FF6600',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {t('accounting.arAp.tabs.creditExposure', 'Credit Exposure')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('statements')}
+            style={{
+              padding: '0.5rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid #FF6600',
+              background: section === 'statements' ? '#FF6600' : '#FFFFFF',
+              color: section === 'statements' ? '#FFFFFF' : '#FF6600',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {t('accounting.arAp.tabs.statements', 'Account Statements')}
+          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => { setSection('reconciliation'); setReconPage(0); }}
+              style={{
+                padding: '0.5rem 1rem',
+                borderRadius: '8px',
+                border: '1px solid #FF6600',
+                background: section === 'reconciliation' ? '#FF6600' : '#FFFFFF',
+                color: section === 'reconciliation' ? '#FFFFFF' : '#FF6600',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {t('accounting.arAp.tabs.reconciliation', 'Reconciliation')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -441,7 +570,7 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
       )}
 
       {/* Receivables & Payables Views */}
-      {!loading && section !== 'msme' && summary && (
+      {!loading && (section === 'receivables' || section === 'payables') && summary && (
         <>
           {/* Summary KPI Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.85rem' }}>
@@ -698,11 +827,12 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
           </div>
 
           <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', overflowX: 'auto' }}>
-            {msmeReport.suppliers.content.length === 0 ? (
+            {!msmeReport.suppliers.content.length ? (
               <div style={{ padding: '1.25rem', textAlign: 'center', color: '#6B7280' }}>
                 {t('accounting.arAp.emptyMsme', 'No suppliers match the MSME filter criteria.')}
               </div>
             ) : (
+              <>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #E5E7EB', textAlign: 'left', color: '#374151' }}>
@@ -745,6 +875,301 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
                   ))}
                 </tbody>
               </table>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.8rem', color: '#6B7280' }}>
+                <span>{t('accounting.arAp.pagination.showing', 'Page')} {msmeReport.suppliers.page + 1} / {Math.max(1, msmeReport.suppliers.totalPages)}</span>
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <button type="button" disabled={msmeReport.suppliers.page <= 0} onClick={() => setMsmePage((v) => Math.max(0, v - 1))}>
+                    {t('accounting.arAp.pagination.prev', 'Previous')}
+                  </button>
+                  <button type="button" disabled={msmeReport.suppliers.last} onClick={() => setMsmePage((v) => v + 1)}>
+                    {t('accounting.arAp.pagination.next', 'Next')}
+                  </button>
+                </div>
+              </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Credit Exposure View */}
+      {!loading && section === 'credit-exposure' && creditExposure && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={exceededOnly} onChange={(e) => { setExceededOnly(e.target.checked); setExposurePage(0); }} />
+              {t('accounting.arAp.exposure.exceededOnly', 'Limit Exceeded Only')}
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderTop: '3px solid #FF6600', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.exposure.totalLimit', 'Total Credit Limit')}</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem' }}>{formatInr(creditExposure.totalCreditLimit, currencySymbol)}</div>
+            </div>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.exposure.totalOpenAr', 'Open Receivables')}</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem' }}>{formatInr(creditExposure.totalOpenReceivables, currencySymbol)}</div>
+            </div>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderTop: '3px solid #DC2626', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.exposure.excessCount', 'Customers Exceeding Limit')}</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#DC2626', marginTop: '0.2rem' }}>{creditExposure.customersExceedingLimit}</div>
+            </div>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.exposure.totalExcess', 'Total Excess Exposure')}</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#DC2626', marginTop: '0.2rem' }}>{formatInr(creditExposure.totalExcessExposure, currencySymbol)}</div>
+            </div>
+          </div>
+
+          <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', overflowX: 'auto' }}>
+            {creditExposure.customers.content.length === 0 ? (
+              <div style={{ padding: '1.25rem', textAlign: 'center', color: '#6B7280' }}>
+                {t('accounting.arAp.exposure.empty', 'No customers match the credit exposure criteria.')}
+              </div>
+            ) : (
+              <>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #E5E7EB', textAlign: 'left' }}>
+                      <th style={{ padding: '0.5rem' }}>{t('accounting.arAp.cols.party', 'Customer')}</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right' }}>{t('accounting.arAp.exposure.limitCol', 'Credit Limit')}</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right' }}>{t('accounting.arAp.exposure.openArCol', 'Open AR')}</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right' }}>{t('accounting.arAp.exposure.utilCol', 'Utilization %')}</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right' }}>{t('accounting.arAp.exposure.availCol', 'Available / Excess')}</th>
+                      <th style={{ padding: '0.5rem' }}>{t('accounting.arAp.detail.status', 'Status')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {creditExposure.customers.content.map((c) => (
+                      <tr key={c.customerId} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                        <td style={{ padding: '0.5rem' }}>
+                          <div style={{ fontWeight: 600 }}>{c.customerName}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{c.customerCode}</div>
+                        </td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right' }}>{c.creditLimit > 0 ? formatInr(c.creditLimit, currencySymbol) : t('accounting.arAp.exposure.noLimit', 'No Limit')}</td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 600 }}>{formatInr(c.openReceivables, currencySymbol)}</td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right' }}>{c.creditLimit > 0 ? `${c.utilizationPercent}%` : '—'}</td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right', color: c.excessExposure > 0 ? '#DC2626' : '#059669' }}>
+                          {c.excessExposure > 0 ? `-${formatInr(c.excessExposure, currencySymbol)}` : formatInr(c.availableCredit, currencySymbol)}
+                        </td>
+                        <td style={{ padding: '0.5rem' }}>
+                          <span style={{
+                            padding: '0.15rem 0.5rem',
+                            borderRadius: '999px',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                            background: c.warningStatus === 'EXCEEDED' ? '#FEE2E2' : c.warningStatus === 'NEAR_LIMIT' ? '#FEF3C7' : '#F3F4F6',
+                            color: c.warningStatus === 'EXCEEDED' ? '#B91C1C' : c.warningStatus === 'NEAR_LIMIT' ? '#92400E' : '#374151',
+                          }}>
+                            {c.warningStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.8rem', color: '#6B7280' }}>
+                  <span>{t('accounting.arAp.pagination.showing', 'Page')} {creditExposure.customers.page + 1} / {Math.max(1, creditExposure.customers.totalPages)}</span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button type="button" disabled={creditExposure.customers.page <= 0} onClick={() => setExposurePage((v) => Math.max(0, v - 1))}>
+                      {t('accounting.arAp.pagination.prev', 'Previous')}
+                    </button>
+                    <button type="button" disabled={creditExposure.customers.last} onClick={() => setExposurePage((v) => v + 1)}>
+                      {t('accounting.arAp.pagination.next', 'Next')}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Account Statements View */}
+      {!loading && section === 'statements' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600 }}>{t('accounting.arAp.statement.partyType', 'Party Type')}</label>
+              <select value={stmtPartyType} onChange={(e) => setStmtPartyType(e.target.value as ArApPartyType)} style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #D1D5DB' }}>
+                <option value="CUSTOMER">{t('accounting.arAp.settlement.customerMode', 'Customer')}</option>
+                <option value="SUPPLIER">{t('accounting.arAp.settlement.supplierMode', 'Supplier')}</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: '1 1 200px' }}>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600 }}>{t('accounting.arAp.cols.party', 'Party')}</label>
+              <select value={stmtPartyId} onChange={(e) => setStmtPartyId(e.target.value)} style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #D1D5DB' }}>
+                {stmtPartyOptions.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600 }}>{t('accounting.arAp.statement.fromDate', 'From Date')}</label>
+              <input type="date" value={stmtFromDate} onChange={(e) => setStmtFromDate(e.target.value)} style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #D1D5DB' }} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600 }}>{t('accounting.arAp.statement.toDate', 'To Date')}</label>
+              <input type="date" value={stmtToDate} onChange={(e) => setStmtToDate(e.target.value || todayIso())} style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #D1D5DB' }} />
+            </div>
+            {stmtPartyId && (
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                {(['csv', 'xlsx', 'pdf'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => handleExport('party-statement', fmt)}
+                    style={{ padding: '0.45rem 0.75rem', borderRadius: '6px', border: '1px solid #D1D5DB', background: '#FFF7ED', color: '#C2410C', fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer' }}
+                  >
+                    {fmt.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {statement && (
+            <>
+              <div style={{ padding: '0.65rem 0.9rem', borderRadius: '8px', background: '#F9FAFB', border: '1px solid #E5E7EB', fontSize: '0.8rem', color: '#4B5563' }}>
+                {statement.runningBalanceBasisNote}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.85rem' }}>
+                <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.85rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{t('accounting.arAp.statement.opening', 'Opening Balance')}</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{formatInr(statement.openingBalance, currencySymbol)}</div>
+                </div>
+                <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.85rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{t('accounting.arAp.statement.closing', 'Closing Balance')}</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#FF6600' }}>{formatInr(statement.closingBalance, currencySymbol)}</div>
+                </div>
+                <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.85rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{t('accounting.arAp.settlement.unallocatedAdvances', 'Unallocated Advances')}</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#059669' }}>{formatInr(statement.unallocatedAdvances, currencySymbol)}</div>
+                </div>
+                <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.85rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{t('accounting.arAp.settlement.availableCn', 'Available Credit Notes')}</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{formatInr(statement.availableCreditNotes, currencySymbol)}</div>
+                </div>
+              </div>
+
+              <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', overflowX: 'auto' }}>
+                {statement.lines.length === 0 ? (
+                  <div style={{ color: '#6B7280', textAlign: 'center', padding: '1rem' }}>{t('accounting.arAp.statement.empty', 'No posted transactions in this date range.')}</div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid #E5E7EB', textAlign: 'left' }}>
+                        <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.detail.date', 'Date')}</th>
+                        <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.settlement.refCol', 'Reference')}</th>
+                        <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.statement.typeCol', 'Type')}</th>
+                        <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.statement.debitCol', 'Debit')}</th>
+                        <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.statement.creditCol', 'Credit')}</th>
+                        <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.statement.runningCol', 'Running Balance')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {statement.lines.map((l) => (
+                        <tr key={l.referenceId} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                          <td style={{ padding: '0.45rem' }}>{l.transactionDate}</td>
+                          <td style={{ padding: '0.45rem', fontWeight: 600 }}>{l.referenceNumber}</td>
+                          <td style={{ padding: '0.45rem' }}>{l.entryType}</td>
+                          <td style={{ padding: '0.45rem', textAlign: 'right' }}>{formatInr(l.debitAmount, currencySymbol)}</td>
+                          <td style={{ padding: '0.45rem', textAlign: 'right' }}>{formatInr(l.creditAmount, currencySymbol)}</td>
+                          <td style={{ padding: '0.45rem', textAlign: 'right', fontWeight: 600 }}>{formatInr(l.runningBalance, currencySymbol)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Read-Only Reconciliation Diagnostics View */}
+      {!loading && section === 'reconciliation' && canManage && reconciliation && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div style={{ fontSize: '0.85rem', color: '#4B5563' }}>
+              {t('accounting.arAp.recon.readOnlyNote', 'Read-only diagnostic: compares cached settlement totals against authoritative active allocation sums without modifying data.')}
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={discrepanciesOnly} onChange={(e) => { setDiscrepanciesOnly(e.target.checked); setReconPage(0); }} />
+              {t('accounting.arAp.recon.discrepanciesOnly', 'Discrepancies Only')}
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.recon.totalChecked', 'Checks Run')}</div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 700 }}>{reconciliation.totalItemsChecked}</div>
+            </div>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderTop: '3px solid #10B981', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.recon.matched', 'Matched')}</div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: '#059669' }}>{reconciliation.matchedCount}</div>
+            </div>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderTop: '3px solid #DC2626', borderRadius: '10px', padding: '0.9rem' }}>
+              <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{t('accounting.arAp.recon.discrepancies', 'Discrepancies')}</div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: reconciliation.discrepancyCount > 0 ? '#DC2626' : '#059669' }}>{reconciliation.discrepancyCount}</div>
+            </div>
+          </div>
+
+          <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', overflowX: 'auto' }}>
+            {reconciliation.items.content.length === 0 ? (
+              <div style={{ padding: '1.25rem', textAlign: 'center', color: '#6B7280' }}>
+                {t('accounting.arAp.recon.empty', 'No reconciliation items found.')}
+              </div>
+            ) : (
+              <>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #E5E7EB', textAlign: 'left' }}>
+                      <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.recon.entityCol', 'Entity / Field')}</th>
+                      <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.settlement.refCol', 'Reference')}</th>
+                      <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.recon.expectedCol', 'Expected')}</th>
+                      <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.recon.storedCol', 'Stored')}</th>
+                      <th style={{ padding: '0.45rem', textAlign: 'right' }}>{t('accounting.arAp.recon.diffCol', 'Difference')}</th>
+                      <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.detail.status', 'Status')}</th>
+                      <th style={{ padding: '0.45rem' }}>{t('accounting.arAp.recon.diagCol', 'Diagnostic')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reconciliation.items.content.map((item, idx) => (
+                      <tr key={`${item.entityId}-${item.fieldName}-${idx}`} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                        <td style={{ padding: '0.45rem' }}>{item.entityType} ({item.fieldName})</td>
+                        <td style={{ padding: '0.45rem', fontWeight: 600 }}>{item.referenceNumber}</td>
+                        <td style={{ padding: '0.45rem', textAlign: 'right' }}>{formatInr(item.expectedAmount, currencySymbol)}</td>
+                        <td style={{ padding: '0.45rem', textAlign: 'right' }}>{formatInr(item.storedAmount, currencySymbol)}</td>
+                        <td style={{ padding: '0.45rem', textAlign: 'right', color: item.difference !== 0 ? '#DC2626' : '#374151' }}>{formatInr(item.difference, currencySymbol)}</td>
+                        <td style={{ padding: '0.45rem' }}>
+                          <span style={{
+                            padding: '0.12rem 0.45rem',
+                            borderRadius: '999px',
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            background: item.status === 'MATCHED' ? '#ECFDF5' : '#FEE2E2',
+                            color: item.status === 'MATCHED' ? '#065F46' : '#B91C1C',
+                          }}>
+                            {item.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.45rem', color: '#4B5563' }}>{item.diagnosticExplanation}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', fontSize: '0.8rem', color: '#6B7280' }}>
+                  <span>{t('accounting.arAp.pagination.showing', 'Page')} {reconciliation.items.page + 1} / {Math.max(1, reconciliation.items.totalPages)}</span>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button type="button" disabled={reconciliation.items.page <= 0} onClick={() => setReconPage((v) => Math.max(0, v - 1))}>
+                      {t('accounting.arAp.pagination.prev', 'Previous')}
+                    </button>
+                    <button type="button" disabled={reconciliation.items.last} onClick={() => setReconPage((v) => v + 1)}>
+                      {t('accounting.arAp.pagination.next', 'Next')}
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -780,6 +1205,46 @@ export const ArApReportsView: React.FC<ArApReportsViewProps> = ({
                 <div>
                   <strong>{t('accounting.arAp.cols.outstanding', 'Outstanding')}:</strong> {formatInr(selectedPartyDetail.summary.totalOutstanding, currencySymbol)} |{' '}
                   <strong>{t('accounting.arAp.cols.overdue', 'Overdue')}:</strong> {formatInr(selectedPartyDetail.summary.totalOverdue, currencySymbol)}
+                </div>
+                <div>
+                  <h4 style={{ margin: '0 0 0.4rem' }}>{t('accounting.arAp.detail.openDocs', 'Open Documents')}</h4>
+                  {selectedPartyDetail.openDocuments.content.length === 0 ? (
+                    <div style={{ color: '#6B7280' }}>{t('accounting.arAp.emptyDocs', 'No outstanding documents.')}</div>
+                  ) : (
+                    <>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '0.5rem' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid #E5E7EB', textAlign: 'left' }}>
+                            <th style={{ padding: '0.35rem' }}>{t('accounting.arAp.cols.docNumber', 'Document #')}</th>
+                            <th style={{ padding: '0.35rem' }}>{t('accounting.arAp.cols.dueDate', 'Due Date')}</th>
+                            <th style={{ padding: '0.35rem', textAlign: 'right' }}>{t('accounting.arAp.cols.outstanding', 'Outstanding')}</th>
+                            <th style={{ padding: '0.35rem', textAlign: 'right' }}>{t('accounting.arAp.cols.daysOverdue', 'Days Overdue')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedPartyDetail.openDocuments.content.map((d) => (
+                            <tr key={d.documentId} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                              <td style={{ padding: '0.35rem', fontWeight: 600 }}>{d.documentNumber}</td>
+                              <td style={{ padding: '0.35rem' }}>{d.effectiveDueDate}</td>
+                              <td style={{ padding: '0.35rem', textAlign: 'right' }}>{formatInr(d.outstandingAmount, currencySymbol)}</td>
+                              <td style={{ padding: '0.35rem', textAlign: 'right' }}>{d.daysOverdue}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#6B7280' }}>
+                        <span>{t('accounting.arAp.pagination.showing', 'Page')} {detailPage + 1} / {Math.max(1, selectedPartyDetail.openDocuments.totalPages)}</span>
+                        <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <button type="button" disabled={detailPage <= 0} onClick={() => handleOpenPartyDetail(selectedPartyDetail.partyType, selectedPartyDetail.partyId, detailPage - 1)}>
+                            {t('accounting.arAp.pagination.prev', 'Previous')}
+                          </button>
+                          <button type="button" disabled={selectedPartyDetail.openDocuments.last} onClick={() => handleOpenPartyDetail(selectedPartyDetail.partyType, selectedPartyDetail.partyId, detailPage + 1)}>
+                            {t('accounting.arAp.pagination.next', 'Next')}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
                 <div>
                   <h4 style={{ margin: '0 0 0.4rem' }}>{t('accounting.arAp.detail.history', 'Settlement Allocation History')}</h4>

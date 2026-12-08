@@ -258,6 +258,8 @@ export interface Supplier {
   payableAccountName?: string;
   apAccountId?: string;
   outstandingBalance?: number;
+  isMsme?: boolean;
+  msmeUdyamNumber?: string | null;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;

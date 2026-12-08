@@ -145,6 +145,66 @@ describe('ArApReportsView', () => {
       if (url.includes('/msme-suppliers')) {
         return Promise.resolve(sampleMsme);
       }
+      if (url.includes('/credit-exposure')) {
+        return Promise.resolve({
+          organizationId: 'org-1',
+          asOfDate: '2026-06-30',
+          currency: 'INR',
+          customersExceedingLimit: 1,
+          totalCreditLimit: 2000,
+          totalOpenReceivables: 2900,
+          totalExcessExposure: 900,
+          customers: {
+            content: [
+              {
+                customerId: 'cust-1',
+                customerCode: 'C-A',
+                customerName: 'Alpha Traders',
+                creditLimit: 2000,
+                openReceivables: 2900,
+                utilizationPercent: 145,
+                availableCredit: 0,
+                excessExposure: 900,
+                warningStatus: 'EXCEEDED',
+              },
+            ],
+            page: 0,
+            size: 10,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          },
+        });
+      }
+      if (url.includes('/reconciliation')) {
+        return Promise.resolve({
+          organizationId: 'org-1',
+          generatedDate: '2026-06-30',
+          totalItemsChecked: 2,
+          matchedCount: 2,
+          discrepancyCount: 0,
+          items: {
+            content: [
+              {
+                entityType: 'GST_DOCUMENT',
+                entityId: 'doc-1',
+                referenceNumber: 'INV-90PLUS',
+                fieldName: 'outstanding_amount',
+                expectedAmount: 300,
+                storedAmount: 300,
+                difference: 0,
+                status: 'MATCHED',
+                diagnosticExplanation: 'Cached outstanding_amount matches.',
+              },
+            ],
+            page: 0,
+            size: 10,
+            totalElements: 1,
+            totalPages: 1,
+            last: true,
+          },
+        });
+      }
       return Promise.resolve({});
     });
     mockDownloadFile.mockResolvedValue(undefined);
@@ -211,5 +271,28 @@ describe('ArApReportsView', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Network error');
     });
     expect(screen.getByText('AR/AP वय आणि थकबाकी अहवाल')).toBeInTheDocument();
+  });
+
+  it('renders Credit Exposure and Reconciliation tabs for OWNER/ADMIN', async () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ArApReportsView organizationId="org-1" currencySymbol="₹" canManage={true} />
+      </I18nextProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Alpha Traders').length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Credit Exposure' }));
+    await waitFor(() => {
+      expect(screen.getByText('EXCEEDED')).toBeInTheDocument();
+    });
+    expect(screen.getByText('145%')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reconciliation' }));
+    await waitFor(() => {
+      expect(screen.getByText('MATCHED')).toBeInTheDocument();
+    });
   });
 });

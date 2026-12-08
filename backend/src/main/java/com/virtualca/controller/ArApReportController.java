@@ -120,6 +120,42 @@ public class ArApReportController {
                 orgId, asOfDate, msmeFilter, overdueOnly, alertThresholdDays, search, page, size));
     }
 
+    @GetMapping("/credit-exposure")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ArApCreditExposureReportDto> getCreditExposure(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "asOfDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "exceededOnly", defaultValue = "false") boolean exceededOnly,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getCreditExposure(orgId, asOfDate, search, exceededOnly, page, size));
+    }
+
+    @GetMapping("/statement")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ArApAccountStatementDto> getAccountStatement(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam("partyType") ArApPartyType partyType,
+            @RequestParam("partyId") UUID partyId,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return ResponseEntity.ok(reportService.getAccountStatement(orgId, partyType, partyId, fromDate, toDate));
+    }
+
+    @GetMapping("/reconciliation")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ArApReconciliationReportDto> getReconciliation(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "discrepanciesOnly", defaultValue = "false") boolean discrepanciesOnly,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getReconciliationReport(orgId, discrepanciesOnly, page, size));
+    }
+
     @GetMapping("/export/{reportType}")
     @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
     public ResponseEntity<byte[]> exportReport(
@@ -135,11 +171,13 @@ public class ArApReportController {
             @RequestParam(value = "msmeOnly", defaultValue = "false") boolean msmeOnly,
             @RequestParam(value = "msmeFilter", defaultValue = "ALL") String msmeFilter,
             @RequestParam(value = "agingBucket", required = false) ArApAgingBucket agingBucket,
-            @RequestParam(value = "alertThresholdDays", defaultValue = "0") int alertThresholdDays) {
+            @RequestParam(value = "alertThresholdDays", defaultValue = "0") int alertThresholdDays,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
         ExportFormat fmt = ExportFormat.from(format);
         byte[] data = exportService.exportReport(
                 orgId, reportType, fmt, partyType, partyId, asOfDate, search,
-                overdueOnly, msmeOnly, msmeFilter, agingBucket, alertThresholdDays);
+                overdueOnly, msmeOnly, msmeFilter, agingBucket, alertThresholdDays, fromDate, toDate);
 
         String ext = switch (fmt) {
             case CSV -> "csv";

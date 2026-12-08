@@ -133,3 +133,120 @@ export interface ArApMsmeReportDto {
   statutoryDisclaimer: string;
   suppliers: PaginatedResponse<ArApMsmeSupplierRowDto>;
 }
+
+export interface ArApAvailableSourceDto {
+  sourceId: string;
+  sourceType: 'VOUCHER' | 'CREDIT_NOTE';
+  documentOrVoucherNumber: string;
+  sourceDate: string;
+  partyType: ArApPartyType;
+  partyId: string;
+  totalAmount: number;
+  allocatedAmount: number;
+  availableAmount: number;
+}
+
+export interface ArApOpenTargetDto {
+  documentId: string;
+  documentType: string;
+  documentNumber: string;
+  documentDate: string;
+  dueDate?: string | null;
+  partyType: string;
+  partyId: string;
+  partyName: string;
+  reverseCharge: boolean;
+  authoritativePartyAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  settlementStatus: string;
+}
+
+export interface ArApPartySettlementSummaryDto {
+  organizationId: string;
+  partyType: ArApPartyType;
+  partyId: string;
+  partyName: string;
+  openingBalance: number;
+  totalOpenTargetOutstanding: number;
+  totalUnallocatedAdvances: number;
+  totalAvailableCreditNotes: number;
+  netOpenBalance: number;
+  openTargetCount: number;
+}
+
+export interface ArApCreditExposureRowDto {
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  creditLimit: number;
+  openReceivables: number;
+  utilizationPercent: number;
+  availableCredit: number;
+  excessExposure: number;
+  warningStatus: 'NO_LIMIT' | 'WITHIN_LIMIT' | 'NEAR_LIMIT' | 'EXCEEDED';
+}
+
+export interface ArApCreditExposureReportDto {
+  organizationId: string;
+  asOfDate: string;
+  currency: string;
+  customersExceedingLimit: number;
+  totalCreditLimit: number;
+  totalOpenReceivables: number;
+  totalExcessExposure: number;
+  customers: PaginatedResponse<ArApCreditExposureRowDto>;
+}
+
+export interface ArApStatementLineDto {
+  referenceId: string;
+  transactionDate: string;
+  entryType: string;
+  referenceNumber: string;
+  description: string;
+  debitAmount: number;
+  creditAmount: number;
+  runningBalance: number;
+}
+
+export interface ArApAccountStatementDto {
+  organizationId: string;
+  partyType: ArApPartyType;
+  partyId: string;
+  partyCode: string;
+  partyName: string;
+  currency: string;
+  fromDate?: string | null;
+  toDate: string;
+  openingBalance: number;
+  totalDebits: number;
+  totalCredits: number;
+  closingBalance: number;
+  totalOutstandingDocuments: number;
+  unallocatedAdvances: number;
+  availableCreditNotes: number;
+  runningBalanceBasisNote: string;
+  lines: ArApStatementLineDto[];
+  allocations: ArApAllocationResponse[];
+}
+
+export interface ArApReconciliationItemDto {
+  entityType: string;
+  entityId: string;
+  referenceNumber: string;
+  fieldName: string;
+  expectedAmount: number;
+  storedAmount: number;
+  difference: number;
+  status: 'MATCHED' | 'DISCREPANCY';
+  diagnosticExplanation: string;
+}
+
+export interface ArApReconciliationReportDto {
+  organizationId: string;
+  generatedDate: string;
+  totalItemsChecked: number;
+  matchedCount: number;
+  discrepancyCount: number;
+  items: PaginatedResponse<ArApReconciliationItemDto>;
+}

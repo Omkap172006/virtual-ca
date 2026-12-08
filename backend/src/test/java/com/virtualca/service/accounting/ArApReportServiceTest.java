@@ -42,6 +42,7 @@ class ArApReportServiceTest {
     @Mock private CustomerRepository customerRepository;
     @Mock private SupplierRepository supplierRepository;
     @Mock private OrganizationRepository organizationRepository;
+    @Mock private ArApSettlementService settlementService;
 
     private ArApReportService reportService;
     private ArApExportService exportService;
@@ -50,7 +51,8 @@ class ArApReportServiceTest {
     @BeforeEach
     void setUp() {
         reportService = new ArApReportService(
-                reportRepository, allocationRepository, customerRepository, supplierRepository, organizationRepository);
+                reportRepository, allocationRepository, customerRepository, supplierRepository,
+                organizationRepository, settlementService);
         exportService = new ArApExportService(reportService);
         orgId = UUID.randomUUID();
     }

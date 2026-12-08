@@ -33,6 +33,7 @@ import {
 import { FinancialYearView } from './accounting/FinancialYearView';
 import { CustomerSupplierView } from './accounting/CustomerSupplierView';
 import { ArApReportsView } from './accounting/ArApReportsView';
+import { ArApSettlementView } from './accounting/ArApSettlementView';
 
 export const Accounting: React.FC = () => {
   const { t } = useTranslation();
@@ -58,6 +59,7 @@ export const Accounting: React.FC = () => {
     ? userOrganizations.find((o) => o.id === activeOrgId)
     : undefined;
   const currencySymbol = activeOrg?.currency === 'USD' ? '$' : activeOrg?.currency === 'EUR' ? '€' : '₹';
+  const canManageArAp = activeOrg?.currentRole === 'OWNER' || activeOrg?.currentRole === 'ADMIN';
 
   // Load all accounting initial data for tenant
   const loadInitialData = useCallback(async () => {
@@ -504,6 +506,12 @@ export const Accounting: React.FC = () => {
         >
           ⏳ {t('accounting.nav.arAp', 'AR/AP & Aging')}
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'ar-ap-settlement' ? 'active' : ''}`}
+          onClick={() => setActiveTab('ar-ap-settlement')}
+        >
+          🤝 {t('accounting.nav.arApSettlement', 'AR/AP Settlements')}
+        </button>
       </div>
 
       {/* Tab Panels */}
@@ -646,6 +654,19 @@ export const Accounting: React.FC = () => {
           <ArApReportsView
             organizationId={activeOrgId}
             currencySymbol={currencySymbol}
+            canManage={canManageArAp}
+            customers={customers}
+            suppliers={suppliers}
+          />
+        )}
+
+        {activeTab === 'ar-ap-settlement' && activeOrgId && (
+          <ArApSettlementView
+            organizationId={activeOrgId}
+            currencySymbol={currencySymbol}
+            canManage={canManageArAp}
+            customers={customers}
+            suppliers={suppliers}
           />
         )}
       </div>

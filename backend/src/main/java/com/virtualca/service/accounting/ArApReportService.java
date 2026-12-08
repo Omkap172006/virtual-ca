@@ -37,17 +37,20 @@ public class ArApReportService {
     private final CustomerRepository customerRepository;
     private final SupplierRepository supplierRepository;
     private final OrganizationRepository organizationRepository;
+    private final ArApSettlementService settlementService;
 
     public ArApReportService(ArApReportRepository reportRepository,
                              ArApAllocationRepository allocationRepository,
                              CustomerRepository customerRepository,
                              SupplierRepository supplierRepository,
-                             OrganizationRepository organizationRepository) {
+                             OrganizationRepository organizationRepository,
+                             ArApSettlementService settlementService) {
         this.reportRepository = reportRepository;
         this.allocationRepository = allocationRepository;
         this.customerRepository = customerRepository;
         this.supplierRepository = supplierRepository;
         this.organizationRepository = organizationRepository;
+        this.settlementService = settlementService;
     }
 
     @Transactional(readOnly = true)
@@ -231,6 +234,156 @@ public class ArApReportService {
                 agg.totalMsmeOverdue(),
                 agg.msmeSuppliersExceedingThreshold(),
                 MSME_STATUTORY_DISCLAIMER,
+                paged
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public ArApCreditExposureReportDto getCreditExposure(UUID organizationId,
+                                                         LocalDate asOfDate,
+                                                         String search,
+                                                         boolean exceededOnly,
+                                                         int page,
+                                                         int size) {
+        LocalDate effectiveDate = resolveAsOfDate(asOfDate);
+        int p = safePage(page);
+        int s = safeSize(size);
+        ArApReportRepository.CreditExposureAggregates agg = reportRepository.fetchCreditExposure(
+                organizationId, effectiveDate, search, exceededOnly, p, s);
+        int totalPages = s <= 0 ? 0 : (int) Math.ceil((double) agg.totalElements() / s);
+        PaginatedResponse<ArApCreditExposureRowDto> paged = new PaginatedResponse<>(
+                agg.rows(), p, s, agg.totalElements(), totalPages, (p + 1) >= totalPages);
+        return new ArApCreditExposureReportDto(
+                organizationId,
+                effectiveDate,
+                resolveCurrency(organizationId),
+                agg.customersExceedingLimit(),
+                agg.totalCreditLimit(),
+                agg.totalOpenReceivables(),
+                agg.totalExcessExposure(),
+                paged
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public ArApAccountStatementDto getAccountStatement(UUID organizationId,
+                                                       ArApPartyType partyType,
+                                                       UUID partyId,
+                                                       LocalDate fromDate,
+                                                       LocalDate toDate) {
+        if (partyType == null || partyId == null) {
+            throw new IllegalArgumentException("partyType and partyId are required");
+        }
+        LocalDate effectiveTo = resolveAsOfDate(toDate);
+        if (fromDate != null && fromDate.isAfter(effectiveTo)) {
+            throw new IllegalArgumentException("fromDate cannot be after toDate");
+        }
+
+        String partyCode;
+        String partyName;
+        BigDecimal masterOpening;
+        if (partyType == ArApPartyType.CUSTOMER) {
+            Customer c = customerRepository.findByIdAndOrganizationId(partyId, organizationId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Customer not found in organization"));
+            partyCode = c.getCustomerCode();
+            partyName = c.getName();
+            masterOpening = c.getOpeningBalance() != null ? c.getOpeningBalance() : BigDecimal.ZERO;
+        } else {
+            Supplier sup = supplierRepository.findByIdAndOrganizationId(partyId, organizationId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Supplier not found in organization"));
+            partyCode = sup.getSupplierCode();
+            partyName = sup.getName();
+            masterOpening = sup.getOpeningBalance() != null ? sup.getOpeningBalance() : BigDecimal.ZERO;
+        }
+
+        List<ArApReportRepository.StatementTxRow> allTxs = reportRepository.fetchStatementTransactions(
+                organizationId, partyType, partyId, effectiveTo);
+
+        BigDecimal running = masterOpening.setScale(SCALE, RoundingMode.HALF_UP);
+        for (ArApReportRepository.StatementTxRow tx : allTxs) {
+            if (fromDate != null && tx.transactionDate().isBefore(fromDate)) {
+                running = running.add(tx.debitAmount()).subtract(tx.creditAmount()).setScale(SCALE, RoundingMode.HALF_UP);
+            }
+        }
+        BigDecimal periodOpening = running;
+        BigDecimal totalDebits = BigDecimal.ZERO.setScale(SCALE, RoundingMode.HALF_UP);
+        BigDecimal totalCredits = BigDecimal.ZERO.setScale(SCALE, RoundingMode.HALF_UP);
+        List<ArApStatementLineDto> lines = new java.util.ArrayList<>();
+
+        for (ArApReportRepository.StatementTxRow tx : allTxs) {
+            if (fromDate == null || !tx.transactionDate().isBefore(fromDate)) {
+                running = running.add(tx.debitAmount()).subtract(tx.creditAmount()).setScale(SCALE, RoundingMode.HALF_UP);
+                totalDebits = totalDebits.add(tx.debitAmount()).setScale(SCALE, RoundingMode.HALF_UP);
+                totalCredits = totalCredits.add(tx.creditAmount()).setScale(SCALE, RoundingMode.HALF_UP);
+                lines.add(new ArApStatementLineDto(
+                        tx.txId(),
+                        tx.transactionDate(),
+                        tx.entryType(),
+                        tx.referenceNumber(),
+                        tx.description(),
+                        tx.debitAmount().setScale(SCALE, RoundingMode.HALF_UP),
+                        tx.creditAmount().setScale(SCALE, RoundingMode.HALF_UP),
+                        running
+                ));
+            }
+        }
+
+        UUID custId = partyType == ArApPartyType.CUSTOMER ? partyId : null;
+        UUID suppId = partyType == ArApPartyType.SUPPLIER ? partyId : null;
+        List<ArApAllocationResponse> allocations = allocationRepository
+                .findFiltered(organizationId, partyType, custId, suppId, PageRequest.of(0, MAX_PAGE_SIZE))
+                .getContent()
+                .stream()
+                .filter(a -> !a.getAllocationDate().isAfter(effectiveTo)
+                        && (fromDate == null || !a.getAllocationDate().isBefore(fromDate)))
+                .map(this::toAllocationResponse)
+                .toList();
+
+        ArApPartySettlementSummaryDto partySummary = settlementService.getPartySettlementSummary(
+                organizationId, partyType, partyId);
+
+        String basisNote = "Running balance starts from the party master opening balance plus posted non-reversed GST documents and party receipts/payments; reverse-charge purchase documents use taxable_total. Allocation and reversal records are listed separately for traceability without double counting.";
+
+        return new ArApAccountStatementDto(
+                organizationId,
+                partyType,
+                partyId,
+                partyCode,
+                partyName,
+                resolveCurrency(organizationId),
+                fromDate,
+                effectiveTo,
+                periodOpening,
+                totalDebits,
+                totalCredits,
+                running,
+                partySummary.totalOpenTargetOutstanding(),
+                partySummary.totalUnallocatedAdvances(),
+                partySummary.totalAvailableCreditNotes(),
+                basisNote,
+                lines,
+                allocations
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public ArApReconciliationReportDto getReconciliationReport(UUID organizationId,
+                                                               boolean discrepanciesOnly,
+                                                               int page,
+                                                               int size) {
+        int p = safePage(page);
+        int s = safeSize(size);
+        ArApReportRepository.ReconciliationAggregates agg = reportRepository.fetchReconciliationItems(
+                organizationId, discrepanciesOnly, p, s);
+        int totalPages = s <= 0 ? 0 : (int) Math.ceil((double) agg.totalFiltered() / s);
+        PaginatedResponse<ArApReconciliationItemDto> paged = new PaginatedResponse<>(
+                agg.rows(), p, s, agg.totalFiltered(), totalPages, (p + 1) >= totalPages);
+        return new ArApReconciliationReportDto(
+                organizationId,
+                LocalDate.now(),
+                agg.totalChecked(),
+                agg.matchedCount(),
+                agg.discrepancyCount(),
                 paged
         );
     }

@@ -355,6 +355,7 @@ public class CustomerSupplierService {
         validateEmail(request.getEmail());
         validatePhone(request.getPhone());
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
+        String normalizedUdyam = validateAndNormalizeUdyam(request.isMsme(), request.getMsmeUdyamNumber());
         validateUniqueSupplierIdentifiers(organizationId, request.getEmail(), request.getGstin(), null);
 
         UUID payableAccId = resolvePayableAccount(organizationId, request.getPayableAccountId());
@@ -379,6 +380,8 @@ public class CustomerSupplierService {
                 .payableAccountId(payableAccId)
                 .isActive(true)
                 .build();
+        supplier.setMsme(request.isMsme());
+        supplier.setMsmeUdyamNumber(normalizedUdyam);
 
         Supplier saved = supplierRepository.save(supplier);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "SUPPLIER_CREATED",
@@ -406,6 +409,7 @@ public class CustomerSupplierService {
         validateEmail(request.getEmail());
         validatePhone(request.getPhone());
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
+        String normalizedUdyam = validateAndNormalizeUdyam(request.isMsme(), request.getMsmeUdyamNumber());
         validateUniqueSupplierIdentifiers(organizationId, request.getEmail(), request.getGstin(), supplierId);
 
         if (request.getPayableAccountId() != null) {
@@ -433,6 +437,8 @@ public class CustomerSupplierService {
             supplier.setOpeningBalance(request.getOpeningBalance());
         }
         supplier.setPaymentTerms(trimToNull(request.getPaymentTerms()));
+        supplier.setMsme(request.isMsme());
+        supplier.setMsmeUdyamNumber(normalizedUdyam);
 
         Supplier saved = supplierRepository.save(supplier);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "SUPPLIER_UPDATED",
@@ -915,6 +921,8 @@ public class CustomerSupplierService {
         resp.setCurrency(s.getCurrency());
         resp.setOpeningBalance(s.getOpeningBalance().setScale(2, RoundingMode.HALF_UP));
         resp.setPaymentTerms(s.getPaymentTerms());
+        resp.setMsme(s.isMsme());
+        resp.setMsmeUdyamNumber(s.getMsmeUdyamNumber());
         resp.setUpdatedAt(s.getUpdatedAt());
 
         if (s.getPayableAccountId() != null) {
@@ -940,5 +948,20 @@ public class CustomerSupplierService {
             resp.setOutstandingBalance(ledger.getClosingBalance());
         }
         return resp;
+    }
+
+    private static String validateAndNormalizeUdyam(boolean isMsme, String rawUdyam) {
+        if (!isMsme) {
+            return null;
+        }
+        if (rawUdyam == null || rawUdyam.isBlank()) {
+            return null;
+        }
+        String normalized = rawUdyam.trim().toUpperCase(Locale.ROOT);
+        if (!normalized.matches("^UDYAM-[A-Z]{2}-\\d{2}-\\d{7}$")) {
+            throw new IllegalArgumentException(
+                    "Invalid Udyam registration number format. Expected UDYAM-XX-00-0000000");
+        }
+        return normalized;
     }
 }

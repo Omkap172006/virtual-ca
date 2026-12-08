@@ -1,6 +1,8 @@
 package com.virtualca.settlement;
 
 import com.virtualca.dto.PaginatedResponse;
+import com.virtualca.dto.accounting.SupplierRequest;
+import com.virtualca.dto.accounting.SupplierResponse;
 import com.virtualca.dto.accounting.arap.*;
 import com.virtualca.model.Organization;
 import com.virtualca.model.accounting.*;
@@ -12,6 +14,7 @@ import com.virtualca.service.accounting.AccountingExportService.ExportFormat;
 import com.virtualca.service.accounting.ArApExportService;
 import com.virtualca.service.accounting.ArApReportService;
 import com.virtualca.service.accounting.ArApSettlementService;
+import com.virtualca.service.accounting.CustomerSupplierService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -207,6 +210,63 @@ class ArApReportPostgresIntegrationTest {
                     StandardCharsets.UTF_8);
             assertTrue(csv.contains("2900.0000"));
             assertTrue(csv.contains("1900.0000"));
+
+            // Stage 9D Feature B: MSME supplier metadata create/update/validation via CustomerSupplierService
+            CustomerSupplierService csService = ctx.getBean(CustomerSupplierService.class);
+            SupplierRequest badUdyam = new SupplierRequest();
+            badUdyam.setName("Bad Udyam Co");
+            badUdyam.setMsme(true);
+            badUdyam.setMsmeUdyamNumber("INVALID-123");
+            assertThrows(IllegalArgumentException.class, () ->
+                    csService.createSupplier(orgA.getId(), badUdyam, null, "9d@test.com"));
+
+            SupplierRequest validMsmeReq = new SupplierRequest();
+            validMsmeReq.setName("Valid MSME Co");
+            validMsmeReq.setMsme(true);
+            validMsmeReq.setMsmeUdyamNumber("udyam-mh-01-1234567");
+            SupplierResponse createdSupp = csService.createSupplier(orgA.getId(), validMsmeReq, null, "9d@test.com");
+            assertTrue(createdSupp.isMsme());
+            assertEquals("UDYAM-MH-01-1234567", createdSupp.getMsmeUdyamNumber());
+
+            // Stage 9D Feature C: Credit-limit exposure (null/zero NO_LIMIT + EXCEEDED)
+            custA.setCreditLimit(new BigDecimal("2000.0000"));
+            custRepo.saveAndFlush(custA);
+            Customer custNoLimit = custRepo.saveAndFlush(Customer.builder()
+                    .organizationId(orgA.getId()).customerCode("C-NOLIM").name("No Limit Cust").creditLimit(BigDecimal.ZERO).build());
+            ArApCreditExposureReportDto exposure = reportService.getCreditExposure(orgA.getId(), asOf, null, false, 0, 10);
+            assertEquals(1L, exposure.customersExceedingLimit());
+            ArApCreditExposureRowDto expA = exposure.customers().getContent().stream()
+                    .filter(r -> r.customerId().equals(custA.getId())).findFirst().orElseThrow();
+            assertEquals("EXCEEDED", expA.warningStatus());
+            assertEquals(0, new BigDecimal("900.0000").compareTo(expA.excessExposure()));
+            ArApCreditExposureRowDto expNoLim = exposure.customers().getContent().stream()
+                    .filter(r -> r.customerId().equals(custNoLimit.getId())).findFirst().orElseThrow();
+            assertEquals("NO_LIMIT", expNoLim.warningStatus());
+
+            // Stage 9D Feature D: Account Statement + date range + party-statement export
+            ArApAccountStatementDto stmt = reportService.getAccountStatement(
+                    orgA.getId(), ArApPartyType.CUSTOMER, custA.getId(), LocalDate.of(2026, 6, 1), asOf);
+            assertFalse(stmt.lines().isEmpty());
+            assertTrue(stmt.unallocatedAdvances().compareTo(BigDecimal.ZERO) > 0);
+            String stmtCsv = new String(exportService.exportReport(
+                    orgA.getId(), "party-statement", ExportFormat.CSV, ArApPartyType.CUSTOMER, custA.getId(),
+                    asOf, null, false, false, "ALL", null, 0, LocalDate.of(2026, 6, 1), asOf),
+                    StandardCharsets.UTF_8);
+            assertTrue(stmtCsv.contains("Alpha Traders"));
+
+            // Stage 9D Feature E: Read-only Reconciliation Diagnostics (clean match + discrepancy detection without mutating)
+            ArApReconciliationReportDto cleanRecon = reportService.getReconciliationReport(orgA.getId(), false, 0, 50);
+            assertEquals(0L, cleanRecon.discrepancyCount());
+
+            invDueToday = docRepo.findByIdAndOrganizationId(invDueToday.getId(), orgA.getId()).orElseThrow();
+            invDueToday.setOutstandingAmount(new BigDecimal("123.0000"));
+            docRepo.saveAndFlush(invDueToday);
+            ArApReconciliationReportDto dirtyRecon = reportService.getReconciliationReport(orgA.getId(), true, 0, 50);
+            assertTrue(dirtyRecon.discrepancyCount() >= 1L);
+            assertEquals("DISCREPANCY", dirtyRecon.items().getContent().get(0).status());
+            // Verify read-only: cached value was NOT auto-corrected
+            assertEquals(0, new BigDecimal("123.0000").compareTo(
+                    docRepo.findByIdAndOrganizationId(invDueToday.getId(), orgA.getId()).orElseThrow().getOutstandingAmount()));
         }
     }
 
@@ -261,8 +321,10 @@ class ArApReportPostgresIntegrationTest {
         d.setStatus(GstDocumentStatus.POSTED);
         d.setTaxableTotal(new BigDecimal(taxable));
         d.setGrandTotal(new BigDecimal(grand));
-        d.setOutstandingAmount(rcm && (type == GstDocumentType.PURCHASE_BILL || type == GstDocumentType.PURCHASE_DEBIT_NOTE)
-                ? new BigDecimal(taxable) : new BigDecimal(grand));
+        boolean isCn = type == GstDocumentType.SALES_CREDIT_NOTE || type == GstDocumentType.PURCHASE_CREDIT_NOTE;
+        d.setOutstandingAmount(isCn ? BigDecimal.ZERO.setScale(4)
+                : (rcm && (type == GstDocumentType.PURCHASE_BILL || type == GstDocumentType.PURCHASE_DEBIT_NOTE)
+                ? new BigDecimal(taxable) : new BigDecimal(grand)));
         return repo.saveAndFlush(d);
     }
 
