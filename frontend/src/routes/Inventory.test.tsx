@@ -16,7 +16,8 @@ describe('Inventory Foundation UI', () => {
     localStorage.setItem('orgId', 'org-1');
   });
 
-  const mockFetch = (role = 'OWNER') => {
+  const mockFetch = (role = 'OWNER', options?: { failDashboardOnce?: boolean }) => {
+    let dashboardFailures = options?.failDashboardOnce ? 1 : 0;
     globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method || 'GET';
@@ -26,6 +27,119 @@ describe('Inventory Foundation UI', () => {
       }
       if (url.includes('/api/organizations')) {
         return Promise.resolve(new Response(JSON.stringify([{ id: 'org-1', businessName: 'Acme Corp', currentRole: role, isActive: true }]), { status: 200 }));
+      }
+      if (url.includes('/api/inventory/reports/dashboard')) {
+        if (dashboardFailures > 0) {
+          dashboardFailures -= 1;
+          return Promise.resolve(new Response(JSON.stringify({ message: 'Dashboard unavailable' }), { status: 500 }));
+        }
+        const whFiltered = url.includes('warehouseId=wh-1');
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              totalStockQuantity: whFiltered ? 40 : 120,
+              totalInventoryValuation: whFiltered ? 4000 : 12000,
+              activeStockItemCount: 3,
+              lowStockCount: 1,
+              outOfStockCount: 0,
+              negativeStockCount: 0,
+              costingMethod: 'WEIGHTED_AVERAGE',
+              warehouseSummaries: [
+                {
+                  warehouseId: 'wh-1',
+                  warehouseCode: 'MAIN',
+                  warehouseName: 'Main Warehouse',
+                  itemCount: 3,
+                  totalQuantity: whFiltered ? 40 : 120,
+                  totalValuation: whFiltered ? 4000 : 12000,
+                },
+              ],
+              recentMovements: [
+                {
+                  id: 'mov-1',
+                  organizationId: 'org-1',
+                  movementNumber: 'SM-0001',
+                  movementType: 'RECEIPT',
+                  sourceType: 'MANUAL',
+                  movementDate: '2026-04-01',
+                  status: 'POSTED',
+                  version: 1,
+                  lines: [
+                    {
+                      id: 'line-1',
+                      lineNumber: 1,
+                      itemId: 'item-1',
+                      warehouseId: 'wh-1',
+                      warehouseCode: 'MAIN',
+                      warehouseName: 'Main Warehouse',
+                      direction: 'IN',
+                      quantity: 10,
+                      unitCost: 100,
+                      totalValue: 1000,
+                    },
+                  ],
+                },
+              ],
+              alerts: {
+                warehouseScoped: whFiltered,
+                lowStockAlerts: [
+                  {
+                    alertType: 'LOW_STOCK',
+                    itemId: 'item-1',
+                    itemSku: 'SKU-1',
+                    itemName: 'Steel Bolt',
+                    warehouseId: 'wh-1',
+                    warehouseCode: 'MAIN',
+                    warehouseName: 'Main Warehouse',
+                    quantityOnHand: 2,
+                    reorderLevel: 5,
+                    message: 'Below reorder level',
+                  },
+                ],
+                outOfStockAlerts: [],
+                negativeStockAlerts: [],
+                configurationWarnings: [],
+              },
+              glReconciliation: {
+                subledgerValuation: whFiltered ? 4000 : 12000,
+                glInventoryAssetBalance: 12000,
+                variance: whFiltered ? -8000 : 0,
+                status: whFiltered ? 'DISCREPANCY' : 'MATCHED',
+                accountBreakdowns: [],
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes('/api/inventory/reports/stock-summary')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              content: [],
+              page: 0,
+              size: 20,
+              totalElements: 0,
+              totalPages: 0,
+              last: true,
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes('/api/inventory/reports/alerts')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              warehouseScoped: false,
+              lowStockAlerts: [],
+              outOfStockAlerts: [],
+              negativeStockAlerts: [],
+              configurationWarnings: [],
+            }),
+            { status: 200 }
+          )
+        );
       }
       if (url.includes('/api/inventory/settings')) {
         if (method === 'PUT') {
@@ -110,12 +224,15 @@ describe('Inventory Foundation UI', () => {
       </BrowserRouter>
     );
 
-  it('renders dashboard without fake stock metrics and navigates tabs in en/hi/mr', async () => {
+  it('renders live inventory dashboard metrics and navigates tabs in en/hi/mr', async () => {
     mockFetch('OWNER');
     renderInventory();
 
-    expect(await screen.findByText(/Stock quantities, warehouse balances/i)).toBeInTheDocument();
+    expect((await screen.findAllByText('120')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('₹12,000.00').length).toBeGreaterThan(0);
     expect(screen.getByText('WEIGHTED_AVERAGE')).toBeInTheDocument();
+    expect(screen.getByText('MATCHED')).toBeInTheDocument();
+    expect(screen.getByText('SM-0001')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Items' }));
     expect(await screen.findByText('Steel Bolt')).toBeInTheDocument();
@@ -125,9 +242,28 @@ describe('Inventory Foundation UI', () => {
 
     await i18n.changeLanguage('hi');
     expect(await screen.findByRole('heading', { level: 3, name: /इन्वेंटरी सेटिंग्स/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'रिपोर्ट्स' })).toBeInTheDocument();
 
     await i18n.changeLanguage('mr');
     expect(await screen.findByRole('heading', { level: 3, name: /इन्व्हेंटरी सेटिंग्ज/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'अहवाल' })).toBeInTheDocument();
+  });
+
+  it('supports dashboard error retry, warehouse filter, and navigating to reports', async () => {
+    mockFetch('OWNER', { failDashboardOnce: true });
+    renderInventory();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Dashboard unavailable/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect((await screen.findAllByText('120')).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText('Warehouse Filter'), { target: { value: 'wh-1' } });
+    expect((await screen.findAllByText('40')).length).toBeGreaterThan(0);
+    expect(screen.getByText('DISCREPANCY')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Reports' }));
+    expect(await screen.findByRole('heading', { level: 3, name: /Inventory Reports & Alerts/i })).toBeInTheDocument();
   });
 
   it('allows OWNER to create item and unit conversion, and hides write controls from MEMBER', async () => {

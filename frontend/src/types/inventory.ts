@@ -295,3 +295,201 @@ export interface PaginatedStockMovements {
   totalPages: number;
   last: boolean;
 }
+
+export interface InventoryAlertItem {
+  alertType: string;
+  itemId?: string | null;
+  itemSku?: string | null;
+  itemName?: string | null;
+  warehouseId?: string | null;
+  warehouseCode?: string | null;
+  warehouseName?: string | null;
+  quantityOnHand?: number | null;
+  reorderLevel?: number | null;
+  orgWideQuantityOnHand?: number | null;
+  message: string;
+}
+
+export interface InventoryAlertsResponse {
+  warehouseScoped: boolean;
+  lowStockAlerts: InventoryAlertItem[];
+  outOfStockAlerts: InventoryAlertItem[];
+  negativeStockAlerts: InventoryAlertItem[];
+  configurationWarnings: InventoryAlertItem[];
+}
+
+export interface AccountBalanceBreakdown {
+  accountId: string;
+  accountCode?: string | null;
+  accountName?: string | null;
+  glBalance: number;
+}
+
+export interface InventoryGlReconciliation {
+  subledgerValuation: number;
+  glInventoryAssetBalance: number;
+  variance: number;
+  status: 'MATCHED' | 'DISCREPANCY' | string;
+  accountBreakdowns: AccountBalanceBreakdown[];
+}
+
+export interface WarehouseStockSummary {
+  warehouseId: string;
+  warehouseCode?: string | null;
+  warehouseName?: string | null;
+  itemCount: number;
+  totalQuantity: number;
+  totalValuation: number;
+}
+
+export interface InventoryDashboardResponse {
+  totalStockQuantity: number;
+  totalInventoryValuation: number;
+  activeStockItemCount: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  negativeStockCount: number;
+  costingMethod: InventoryCostingMethod | string;
+  warehouseSummaries: WarehouseStockSummary[];
+  recentMovements: StockMovement[];
+  alerts: InventoryAlertsResponse;
+  glReconciliation: InventoryGlReconciliation;
+}
+
+export interface StockSummaryRow {
+  itemId: string;
+  itemSku?: string | null;
+  itemName: string;
+  itemType: InventoryItemType | string;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  baseUnitCode?: string | null;
+  warehouseId?: string | null;
+  warehouseCode?: string | null;
+  warehouseName?: string | null;
+  quantityOnHand: number;
+  averageUnitCost: number;
+  stockValuation: number;
+  reorderLevel: number;
+  stockStatus: 'OK' | 'LOW' | 'OUT' | 'NEGATIVE' | string;
+}
+
+export interface PaginatedStockSummary {
+  content: StockSummaryRow[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface StockLedgerEntry {
+  movementId: string;
+  movementLineId: string;
+  movementDate: string;
+  movementNumber: string;
+  movementType: string;
+  status: string;
+  warehouseId: string;
+  warehouseCode?: string | null;
+  inwardQuantity: number;
+  outwardQuantity: number;
+  unitCost: number;
+  movementValue: number;
+  runningQuantity: number;
+  runningValue: number;
+  notes?: string | null;
+}
+
+export interface PaginatedStockLedgerEntries {
+  content: StockLedgerEntry[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface StockLedgerResponse {
+  itemId: string;
+  itemSku?: string | null;
+  itemName: string;
+  baseUnitCode?: string | null;
+  warehouseId?: string | null;
+  openingQuantity: number;
+  openingValue: number;
+  entries: PaginatedStockLedgerEntries;
+}
+
+export interface FifoLayerDetail {
+  layerId: string;
+  receivedDate: string;
+  originalQuantity: number;
+  remainingQuantity: number;
+  unitCost: number;
+  remainingValue: number;
+}
+
+export interface StockValuationRow {
+  itemId: string;
+  itemSku?: string | null;
+  itemName: string;
+  warehouseId: string;
+  warehouseCode?: string | null;
+  warehouseName?: string | null;
+  baseUnitCode?: string | null;
+  quantityOnHand: number;
+  averageUnitCost: number;
+  balanceTotalValue: number;
+  fifoLayerTotalValue?: number | null;
+  layerDiscrepancy?: number | null;
+  layers: FifoLayerDetail[];
+}
+
+export interface PaginatedStockValuationRows {
+  content: StockValuationRow[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface StockValuationResponse {
+  reportNotice: string;
+  costingMethod: InventoryCostingMethod | string;
+  totalValuation: number;
+  glReconciliation: InventoryGlReconciliation;
+  items: PaginatedStockValuationRows;
+}
+
+export interface PurchaseSalesItemSummary {
+  itemId: string;
+  itemSku?: string | null;
+  itemName: string;
+  baseUnitCode?: string | null;
+  purchaseReceiptQty: number;
+  purchaseReceiptValue: number;
+  purchaseReturnQty: number;
+  purchaseReturnValue: number;
+  salesIssueQty: number;
+  salesIssueValue: number;
+  salesReturnQty: number;
+  salesReturnValue: number;
+  adjustmentNetQty: number;
+  adjustmentNetValue: number;
+  transferInQty: number;
+  transferOutQty: number;
+  netQuantityMovement: number;
+  netValueMovement: number;
+  valuationBasisNote: string;
+}
+
+export interface PaginatedPurchaseSalesSummary {
+  content: PurchaseSalesItemSummary[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}

@@ -14,10 +14,16 @@ import {
   InventoryUnitConversion,
   InventoryWarehouse,
   InventoryOpeningStock,
+  InventoryDashboardResponse,
   PaginatedInventoryItems,
   PaginatedInventoryOpeningStock,
 } from '../types/inventory';
 import { StockMovementsAndBalancesView } from './inventory/StockMovementsAndBalancesView';
+import {
+  InventoryReportsView,
+  InventoryReportSubTab,
+  StockStatusFilter,
+} from './inventory/InventoryReportsView';
 
 type InventoryTab =
   | 'dashboard'
@@ -28,6 +34,7 @@ type InventoryTab =
   | 'openingStock'
   | 'stockBalances'
   | 'stockMovements'
+  | 'reports'
   | 'settings';
 
 export const Inventory: React.FC = () => {
@@ -42,6 +49,14 @@ export const Inventory: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  // Dashboard & Reports State
+  const [dashboardWarehouseId, setDashboardWarehouseId] = useState('');
+  const [dashboardData, setDashboardData] = useState<InventoryDashboardResponse | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [reportInitialSubTab, setReportInitialSubTab] = useState<InventoryReportSubTab>('stockSummary');
+  const [reportInitialStatusFilter, setReportInitialStatusFilter] = useState<StockStatusFilter>('ALL');
 
   // Foundation Data
   const [settings, setSettings] = useState<InventorySettings | null>(null);
@@ -215,6 +230,24 @@ export const Inventory: React.FC = () => {
     }
   }, [activeOrgId, osPage, osFilterWhId, osFilterStatus, request]);
 
+  const loadDashboard = useCallback(async () => {
+    if (!activeOrgId) return;
+    setDashboardLoading(true);
+    setDashboardError(null);
+    try {
+      const params = new URLSearchParams({ organizationId: activeOrgId });
+      if (dashboardWarehouseId) params.set('warehouseId', dashboardWarehouseId);
+      const res = await request('GET', `/api/inventory/reports/dashboard?${params.toString()}`);
+      setDashboardData(res && typeof res === 'object' && !Array.isArray(res) && 'totalStockQuantity' in res ? res : null);
+    } catch (err: unknown) {
+      setDashboardError(
+        err instanceof Error ? err.message : t('inventory.dashboard.loadFailed', 'Failed to load inventory dashboard')
+      );
+    } finally {
+      setDashboardLoading(false);
+    }
+  }, [activeOrgId, dashboardWarehouseId, request, t]);
+
   useEffect(() => {
     loadMasterData();
   }, [loadMasterData]);
@@ -226,6 +259,23 @@ export const Inventory: React.FC = () => {
   useEffect(() => {
     loadOpeningStock();
   }, [loadOpeningStock]);
+
+  useEffect(() => {
+    if (activeTab === 'dashboard') {
+      loadDashboard();
+    }
+  }, [activeTab, loadDashboard]);
+
+  const openReportsTab = (
+    subTab: InventoryReportSubTab = 'stockSummary',
+    statusFilter: StockStatusFilter = 'ALL'
+  ) => {
+    setReportInitialSubTab(subTab);
+    setReportInitialStatusFilter(statusFilter);
+    setActiveTab('reports');
+    setError(null);
+    setMessage(null);
+  };
 
   const resetItemForm = () => {
     setEditingItemId(null);
@@ -450,6 +500,7 @@ export const Inventory: React.FC = () => {
       });
       setSettings(updated);
       setMessage(t('inventory.messages.settingsSaved', 'Inventory settings saved.'));
+      await loadDashboard();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save inventory settings');
     }
@@ -563,7 +614,7 @@ export const Inventory: React.FC = () => {
     try {
       await request('POST', `/api/inventory/opening-stock/${id}/post?organizationId=${activeOrgId}`);
       setMessage(t('inventory.messages.openingStockPosted', 'Opening stock posted to ledger and accounting.'));
-      await Promise.all([loadOpeningStock(), loadMasterData()]);
+      await Promise.all([loadOpeningStock(), loadMasterData(), loadDashboard()]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to post opening stock');
     }
@@ -578,7 +629,7 @@ export const Inventory: React.FC = () => {
         reason: 'Controlled reversal from Inventory UI',
       });
       setMessage(t('inventory.messages.openingStockReversed', 'Opening stock reversed.'));
-      await Promise.all([loadOpeningStock(), loadMasterData()]);
+      await Promise.all([loadOpeningStock(), loadMasterData(), loadDashboard()]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to reverse opening stock');
     }
@@ -636,6 +687,7 @@ export const Inventory: React.FC = () => {
             'openingStock',
             'stockBalances',
             'stockMovements',
+            'reports',
             'settings',
           ] as InventoryTab[]).map((tab) => (
             <button
@@ -670,33 +722,279 @@ export const Inventory: React.FC = () => {
 
       {activeTab === 'dashboard' && (
         <div className="content-card">
-          <h3>{t('inventory.dashboard.heading', 'Inventory Overview')}</h3>
-          <div className="message" role="note" style={{ marginBottom: '16px' }}>
-            {t(
-              'inventory.dashboard.phaseNotice',
-              'Stock quantities, warehouse balances, and inventory valuation metrics are not yet available in this phase and will be enabled in upcoming Stage 8 phases.'
-            )}
-          </div>
-          <div className="form-row">
-            <div className="content-card" style={{ flex: 1 }}>
-              <strong>{t('inventory.dashboard.totalItems', 'Configured Items')}</strong>
-              <p style={{ fontSize: '24px', margin: '8px 0 0', color: '#FF6600' }}>{itemsPage.totalElements}</p>
-            </div>
-            <div className="content-card" style={{ flex: 1 }}>
-              <strong>{t('inventory.dashboard.totalCategories', 'Categories')}</strong>
-              <p style={{ fontSize: '24px', margin: '8px 0 0', color: '#FF6600' }}>{categories.length}</p>
-            </div>
-            <div className="content-card" style={{ flex: 1 }}>
-              <strong>{t('inventory.dashboard.totalUnits', 'Units')}</strong>
-              <p style={{ fontSize: '24px', margin: '8px 0 0', color: '#FF6600' }}>{units.length}</p>
-            </div>
-            <div className="content-card" style={{ flex: 1 }}>
-              <strong>{t('inventory.dashboard.costingMethod', 'Costing Method')}</strong>
-              <p style={{ fontSize: '18px', margin: '8px 0 0', color: '#FF6600' }}>
-                {settings?.costingMethod || 'WEIGHTED_AVERAGE'}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+            <div>
+              <h3 style={{ margin: 0 }}>{t('inventory.dashboard.heading', 'Inventory Overview')}</h3>
+              <p className="content-subtitle" style={{ margin: '4px 0 0' }}>
+                {t('inventory.dashboard.subtitle', 'Live stock quantities, valuation, warehouse breakdown, alerts, and GL reconciliation.')}
               </p>
             </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                aria-label={t('inventory.dashboard.warehouseFilter', 'Warehouse Filter')}
+                value={dashboardWarehouseId}
+                onChange={(e) => setDashboardWarehouseId(e.target.value)}
+              >
+                <option value="">{t('inventory.dashboard.allWarehouses', 'All Warehouses')}</option>
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.code} — {w.name}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn-secondary" onClick={loadDashboard} disabled={dashboardLoading}>
+                {dashboardLoading ? t('common.loading', 'Loading...') : t('common.refresh', 'Refresh')}
+              </button>
+              <button type="button" className="btn-primary" onClick={() => openReportsTab('stockSummary', 'ALL')}>
+                {t('inventory.dashboard.openReports', 'Open Reports')}
+              </button>
+            </div>
           </div>
+
+          {dashboardError && (
+            <div className="message error" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+              <span>{dashboardError}</span>
+              <button type="button" className="btn-secondary" onClick={loadDashboard}>
+                {t('common.retry', 'Retry')}
+              </button>
+            </div>
+          )}
+
+          {dashboardLoading && !dashboardData ? (
+            <div className="message" role="status">
+              {t('inventory.dashboard.loading', 'Loading live inventory metrics...')}
+            </div>
+          ) : dashboardData ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+                <div className="content-card" style={{ margin: 0 }}>
+                  <strong>{t('inventory.dashboard.totalStockQty', 'Total Stock Qty')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: '#FF6600', fontWeight: 700 }}>
+                    {Number(dashboardData.totalStockQuantity || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                  </p>
+                </div>
+                <div className="content-card" style={{ margin: 0 }}>
+                  <strong>{t('inventory.dashboard.totalValuation', 'Total Valuation')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: '#FF6600', fontWeight: 700 }}>
+                    ₹{Number(dashboardData.totalInventoryValuation || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <div className="content-card" style={{ margin: 0 }}>
+                  <strong>{t('inventory.dashboard.activeStockItems', 'Active Stock Items')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: '#FF6600', fontWeight: 700 }}>
+                    {dashboardData.activeStockItemCount}
+                  </p>
+                </div>
+                <div
+                  className="content-card"
+                  style={{ margin: 0, cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openReportsTab('stockSummary', 'LOW')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openReportsTab('stockSummary', 'LOW');
+                  }}
+                >
+                  <strong>{t('inventory.dashboard.lowStock', 'Low Stock')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: dashboardData.lowStockCount > 0 ? '#D97706' : '#16A34A', fontWeight: 700 }}>
+                    {dashboardData.lowStockCount}
+                  </p>
+                </div>
+                <div
+                  className="content-card"
+                  style={{ margin: 0, cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openReportsTab('stockSummary', 'OUT')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openReportsTab('stockSummary', 'OUT');
+                  }}
+                >
+                  <strong>{t('inventory.dashboard.outOfStock', 'Out of Stock')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: dashboardData.outOfStockCount > 0 ? '#DC2626' : '#16A34A', fontWeight: 700 }}>
+                    {dashboardData.outOfStockCount}
+                  </p>
+                </div>
+                <div
+                  className="content-card"
+                  style={{ margin: 0, cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openReportsTab('stockSummary', 'NEGATIVE')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openReportsTab('stockSummary', 'NEGATIVE');
+                  }}
+                >
+                  <strong>{t('inventory.dashboard.negativeStock', 'Negative Stock')}</strong>
+                  <p style={{ fontSize: '22px', margin: '8px 0 0', color: dashboardData.negativeStockCount > 0 ? '#DC2626' : '#16A34A', fontWeight: 700 }}>
+                    {dashboardData.negativeStockCount}
+                  </p>
+                </div>
+                <div className="content-card" style={{ margin: 0 }}>
+                  <strong>{t('inventory.dashboard.costingMethod', 'Costing Method')}</strong>
+                  <p style={{ fontSize: '18px', margin: '8px 0 0', color: '#111827', fontWeight: 600 }}>
+                    {dashboardData.costingMethod}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+                <div className="content-card" style={{ margin: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h4 style={{ margin: 0 }}>{t('inventory.dashboard.glReconciliation', 'GL Reconciliation')}</h4>
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: '12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        background: dashboardData.glReconciliation?.status === 'MATCHED' ? '#DCFCE7' : '#FEE2E2',
+                        color: dashboardData.glReconciliation?.status === 'MATCHED' ? '#166534' : '#991B1B',
+                      }}
+                    >
+                      {dashboardData.glReconciliation?.status || 'MATCHED'}
+                    </span>
+                  </div>
+                  {dashboardData.glReconciliation?.status === 'DISCREPANCY' && (
+                    <div className="message error" role="alert" style={{ marginBottom: '12px' }}>
+                      {t('inventory.dashboard.glDiscrepancyWarning', 'Subledger valuation differs from GL Inventory Asset balance. Review reconciliation details in Reports.')}
+                    </div>
+                  )}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '14px' }}>
+                    <div>{t('inventory.dashboard.subledgerValuation', 'Subledger Valuation')}:</div>
+                    <div style={{ textAlign: 'right', fontWeight: 600 }}>
+                      ₹{Number(dashboardData.glReconciliation?.subledgerValuation || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div>{t('inventory.dashboard.glInventoryBalance', 'GL Inventory Asset')}:</div>
+                    <div style={{ textAlign: 'right', fontWeight: 600 }}>
+                      ₹{Number(dashboardData.glReconciliation?.glInventoryAssetBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                    <div>{t('inventory.dashboard.variance', 'Variance')}:</div>
+                    <div style={{ textAlign: 'right', fontWeight: 700, color: Number(dashboardData.glReconciliation?.variance || 0) === 0 ? '#16A34A' : '#DC2626' }}>
+                      ₹{Number(dashboardData.glReconciliation?.variance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="content-card" style={{ margin: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h4 style={{ margin: 0 }}>{t('inventory.dashboard.alertsHeading', 'Active Alerts')}</h4>
+                    <button type="button" className="btn-secondary" onClick={() => openReportsTab('alerts', 'ALL')}>
+                      {t('inventory.dashboard.viewAllAlerts', 'View All Alerts')}
+                    </button>
+                  </div>
+                  {(() => {
+                    const previewAlerts = [
+                      ...(dashboardData.alerts?.negativeStockAlerts || []),
+                      ...(dashboardData.alerts?.outOfStockAlerts || []),
+                      ...(dashboardData.alerts?.lowStockAlerts || []),
+                      ...(dashboardData.alerts?.configurationWarnings || []),
+                    ];
+                    if (previewAlerts.length === 0) {
+                      return (
+                        <p className="content-subtitle" style={{ margin: 0 }}>
+                          {t('inventory.dashboard.noAlerts', 'No active inventory alerts.')}
+                        </p>
+                      );
+                    }
+                    return (
+                      <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {previewAlerts.slice(0, 5).map((alert, idx) => (
+                          <li key={`${alert.alertType}-${alert.itemId || idx}`}>
+                            <button
+                              type="button"
+                              onClick={() => openReportsTab('alerts', 'ALL')}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                textAlign: 'left',
+                                color: '#111827',
+                                cursor: 'pointer',
+                                textDecoration: 'underline',
+                              }}
+                            >
+                              <strong>[{alert.alertType}]</strong> {alert.itemName ? `${alert.itemName}: ` : ''}{alert.message}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="content-card" style={{ margin: '0 0 20px' }}>
+                <h4 style={{ marginTop: 0 }}>{t('inventory.dashboard.warehouseSummaries', 'Warehouse Summaries')}</h4>
+                {(dashboardData.warehouseSummaries || []).length === 0 ? (
+                  <p className="content-subtitle">{t('inventory.dashboard.noWarehouseSummaries', 'No warehouse stock summaries available.')}</p>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>{t('inventory.fields.warehouse', 'Warehouse')}</th>
+                          <th>{t('inventory.dashboard.itemCount', 'Items')}</th>
+                          <th>{t('inventory.dashboard.totalQty', 'Quantity')}</th>
+                          <th>{t('inventory.dashboard.valuation', 'Valuation (INR)')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(dashboardData.warehouseSummaries || []).map((ws) => (
+                          <tr key={ws.warehouseId}>
+                            <td>{ws.warehouseCode ? `${ws.warehouseCode} — ` : ''}{ws.warehouseName || ws.warehouseId}</td>
+                            <td>{ws.itemCount}</td>
+                            <td>{Number(ws.totalQuantity || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
+                            <td>₹{Number(ws.totalValuation || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="content-card" style={{ margin: 0 }}>
+                <h4 style={{ marginTop: 0 }}>{t('inventory.dashboard.recentMovements', 'Recent Posted Movements')}</h4>
+                {(dashboardData.recentMovements || []).length === 0 ? (
+                  <p className="content-subtitle">{t('inventory.dashboard.noRecentMovements', 'No recent posted stock movements.')}</p>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>{t('inventory.movements.number', 'Movement #')}</th>
+                          <th>{t('inventory.fields.date', 'Date')}</th>
+                          <th>{t('inventory.fields.type', 'Type')}</th>
+                          <th>{t('inventory.fields.warehouse', 'Warehouse')}</th>
+                          <th>{t('inventory.fields.status', 'Status')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(dashboardData.recentMovements || []).map((m) => (
+                          <tr key={m.id}>
+                            <td>{m.movementNumber}</td>
+                            <td>{m.movementDate}</td>
+                            <td>{m.movementType}</td>
+                            <td>
+                              {m.lines && m.lines.length > 0
+                                ? `${m.lines[0].warehouseCode ? `${m.lines[0].warehouseCode} — ` : ''}${m.lines[0].warehouseName || m.lines[0].warehouseId}`
+                                : '—'}
+                            </td>
+                            <td>{m.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="message" role="note">
+              {t('inventory.dashboard.empty', 'No inventory dashboard data available yet.')}
+            </div>
+          )}
         </div>
       )}
 
@@ -1558,7 +1856,10 @@ export const Inventory: React.FC = () => {
           warehouses={warehouses}
           units={units}
           accounts={accounts}
-          onDataChanged={loadMasterData}
+          onDataChanged={() => {
+            loadMasterData();
+            loadDashboard();
+          }}
         />
       )}
 
@@ -1571,7 +1872,22 @@ export const Inventory: React.FC = () => {
           warehouses={warehouses}
           units={units}
           accounts={accounts}
-          onDataChanged={loadMasterData}
+          onDataChanged={() => {
+            loadMasterData();
+            loadDashboard();
+          }}
+        />
+      )}
+
+      {activeTab === 'reports' && (
+        <InventoryReportsView
+          activeOrgId={activeOrgId}
+          items={itemsPage.content}
+          warehouses={warehouses}
+          categories={categories}
+          initialSubTab={reportInitialSubTab}
+          initialStatusFilter={reportInitialStatusFilter}
+          initialWarehouseId={dashboardWarehouseId}
         />
       )}
 
