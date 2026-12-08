@@ -30,6 +30,9 @@ public class VoucherService {
     private final CustomerRepository customerRepository;
     private final SupplierRepository supplierRepository;
 
+    @Autowired(required = false)
+    private ArApAllocationRepository arApAllocationRepository;
+
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
                           DoubleEntryAccountingEngine doubleEntryEngine,
@@ -368,8 +371,7 @@ public class VoucherService {
     @Transactional
     public VoucherResponse reverseVoucher(UUID organizationId, UUID voucherId, String reason,
                                           UUID actorUserId, String actorEmail) {
-        AccountingVoucher original = voucherRepository.findById(voucherId)
-                .filter(v -> v.getOrganizationId().equals(organizationId))
+        AccountingVoucher original = voucherRepository.findByIdAndOrganizationIdForUpdate(voucherId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Voucher not found with id: " + voucherId));
 
         if (!"POSTED".equals(original.getStatus())) {
@@ -377,6 +379,12 @@ public class VoucherService {
         }
         if (original.getReversedByVoucherId() != null || "REVERSED".equals(original.getStatus())) {
             throw new IllegalStateException("Voucher " + original.getVoucherNumber() + " has already been reversed");
+        }
+        if (arApAllocationRepository != null
+                && arApAllocationRepository.existsByOrganizationIdAndSourceVoucherIdAndStatus(
+                        organizationId, original.getId(), ArApAllocationStatus.ACTIVE)) {
+            throw new IllegalStateException(
+                    "Cannot reverse voucher while active AR/AP allocations depend on it; reverse active allocations first");
         }
         if (original.getJournalEntryId() == null) {
             throw new IllegalStateException("Original voucher has no linked journal entry to reverse");

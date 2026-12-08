@@ -316,7 +316,7 @@ class VoucherServiceTest {
         original.addLine(l1);
         original.addLine(l2);
 
-        when(voucherRepository.findById(vId)).thenReturn(Optional.of(original));
+        when(voucherRepository.findByIdAndOrganizationIdForUpdate(vId, orgId)).thenReturn(Optional.of(original));
 
         UUID revJeId = UUID.randomUUID();
         JournalEntryResponse revJe = new JournalEntryResponse();

@@ -35,14 +35,26 @@ class V17MigrationPostgresIntegrationTest {
     }
 
     private void runMigrationAndConstraintSuite(String jdbcUrl, String user, String pass) throws SQLException {
+        String tempDb = "v17_it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        int qIdx = jdbcUrl.indexOf('?');
+        String baseWithoutQuery = qIdx >= 0 ? jdbcUrl.substring(0, qIdx) : jdbcUrl;
+        String query = qIdx >= 0 ? jdbcUrl.substring(qIdx) : "";
+        int lastSlash = baseWithoutQuery.lastIndexOf('/');
+        String dbJdbcUrl = baseWithoutQuery.substring(0, lastSlash + 1) + tempDb + query;
 
-        // 1. Migrate V1..V16
-        Flyway.configure()
-                .dataSource(jdbcUrl, user, pass)
-                .locations("classpath:db/migration")
-                .target("16")
-                .load()
-                .migrate();
+        try (Connection admin = DriverManager.getConnection(jdbcUrl, user, pass);
+             Statement st = admin.createStatement()) {
+            st.execute("CREATE DATABASE " + tempDb);
+        }
+
+        try {
+            // 1. Migrate V1..V16 in an isolated fresh database
+            Flyway.configure()
+                    .dataSource(dbJdbcUrl, user, pass)
+                    .locations("classpath:db/migration")
+                    .target("16")
+                    .load()
+                    .migrate();
 
         UUID orgA = UUID.randomUUID();
         UUID orgB = UUID.randomUUID();
@@ -70,7 +82,7 @@ class V17MigrationPostgresIntegrationTest {
         UUID receiptB = UUID.randomUUID();
 
         // 2. Seed representative V16 records before applying V17
-        try (Connection conn = DriverManager.getConnection(jdbcUrl, user, pass)) {
+        try (Connection conn = DriverManager.getConnection(dbJdbcUrl, user, pass)) {
             conn.setAutoCommit(false);
 
             insertOrg(conn, orgA, "Org A");
@@ -103,14 +115,14 @@ class V17MigrationPostgresIntegrationTest {
 
         // 3. Apply V17
         Flyway.configure()
-                .dataSource(jdbcUrl, user, pass)
+                .dataSource(dbJdbcUrl, user, pass)
                 .locations("classpath:db/migration")
                 .target("17")
                 .load()
                 .migrate();
 
         // 4. Verify backfill values & constraint rejections
-        try (Connection conn = DriverManager.getConnection(jdbcUrl, user, pass)) {
+        try (Connection conn = DriverManager.getConnection(dbJdbcUrl, user, pass)) {
             assertDocSettlement(conn, postedSi, "0.0000", "1180.0000", "UNPAID");
             assertDocSettlement(conn, postedPb, "0.0000", "1180.0000", "UNPAID");
             assertDocSettlement(conn, postedRcmPb, "0.0000", "1000.0000", "UNPAID");
@@ -150,6 +162,15 @@ class V17MigrationPostgresIntegrationTest {
             assertSqlRejected(conn, () -> insertAllocation(conn, orgA, "CUSTOMER", custA, null, "VOUCHER", receiptA, postedScn, postedSi, "100.0000", "ACTIVE"));
 
             conn.rollback();
+        }
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl, user, pass);
+                 Statement st = admin.createStatement()) {
+                st.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" + tempDb + "' AND pid <> pg_backend_pid()");
+                st.execute("DROP DATABASE IF EXISTS " + tempDb);
+            } catch (SQLException ignored) {
+                // Best-effort cleanup for disposable test database
+            }
         }
     }
 

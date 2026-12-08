@@ -291,7 +291,7 @@ class GstDocumentServiceTest {
         revJe.setId(revJeId);
         revJe.setEntryNumber("JE-REV-1");
 
-        when(documentRepository.findByIdAndOrganizationId(docId, orgId)).thenReturn(Optional.of(original));
+        when(documentRepository.findByIdAndOrganizationIdForUpdate(docId, orgId)).thenReturn(Optional.of(original));
         when(accountingEngine.reverseJournalEntry(eq(orgId), eq(origJeId), eq("Entered in error"), eq(userId), any()))
                 .thenReturn(revJe);
         when(sequenceRepository.getNextSequenceNumber(eq(orgId), eq("SALES_INVOICE"), any(Integer.class))).thenReturn(6L);

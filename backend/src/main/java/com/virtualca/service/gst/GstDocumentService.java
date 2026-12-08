@@ -55,6 +55,12 @@ public class GstDocumentService {
     private final AuditLogService auditLogService;
     private final GstInventoryIntegrationService inventoryIntegrationService;
 
+    @Autowired(required = false)
+    private com.virtualca.service.accounting.ArApSettlementService arApSettlementService;
+
+    @Autowired(required = false)
+    private com.virtualca.repository.accounting.ArApAllocationRepository arApAllocationRepository;
+
     public GstDocumentService(GstDocumentRepository documentRepository,
                               GstDocumentLineRepository lineRepository,
                               GstDocumentSequenceRepository sequenceRepository,
@@ -413,6 +419,9 @@ public class GstDocumentService {
         if (inventoryIntegrationService != null) {
             inventoryIntegrationService.handleDocumentPosted(organizationId, saved, lines, actorUserId, actorEmail);
         }
+        if (arApSettlementService != null) {
+            arApSettlementService.autoAllocateOnDocumentPosted(organizationId, saved, actorUserId, actorEmail);
+        }
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "GST_DOCUMENT_POSTED",
                 "Posted " + saved.getDocumentType() + " " + saved.getDocumentNumber() + " -> JE " + jeResp.getEntryNumber());
@@ -425,7 +434,7 @@ public class GstDocumentService {
     @Transactional
     public GstDocumentResponse reverseDocument(UUID organizationId, UUID documentId, String reason,
                                                UUID actorUserId, String actorEmail) {
-        GstDocument original = documentRepository.findByIdAndOrganizationId(documentId, organizationId)
+        GstDocument original = documentRepository.findByIdAndOrganizationIdForUpdate(documentId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("GST document not found"));
 
         if (original.getStatus() != GstDocumentStatus.POSTED) {
@@ -436,6 +445,14 @@ public class GstDocumentService {
         }
         if (original.getJournalEntryId() == null) {
             throw new IllegalStateException("Original GST document has no linked journal entry");
+        }
+        if (arApAllocationRepository != null
+                && (arApAllocationRepository.existsByOrganizationIdAndTargetGstDocumentIdAndStatus(
+                        organizationId, original.getId(), com.virtualca.model.accounting.ArApAllocationStatus.ACTIVE)
+                || arApAllocationRepository.existsByOrganizationIdAndSourceGstDocumentIdAndStatus(
+                        organizationId, original.getId(), com.virtualca.model.accounting.ArApAllocationStatus.ACTIVE))) {
+            throw new IllegalStateException(
+                    "Cannot reverse GST document while active AR/AP allocations depend on it; reverse active allocations first");
         }
 
         LocalDate reversalDate = LocalDate.now();

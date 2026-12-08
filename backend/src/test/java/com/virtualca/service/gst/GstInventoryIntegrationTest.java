@@ -293,6 +293,8 @@ class GstInventoryIntegrationTest {
         });
         when(docRepo.findByIdAndOrganizationId(any(), eq(orgId)))
                 .thenAnswer(inv -> Optional.ofNullable(docs.get(inv.getArgument(0))));
+        lenient().when(docRepo.findByIdAndOrganizationIdForUpdate(any(), eq(orgId)))
+                .thenAnswer(inv -> Optional.ofNullable(docs.get(inv.getArgument(0))));
         when(lineRepo.findByDocumentIdOrderByLineNumberAsc(any()))
                 .thenAnswer(inv -> {
                     GstDocument d = docs.get(inv.getArgument(0));

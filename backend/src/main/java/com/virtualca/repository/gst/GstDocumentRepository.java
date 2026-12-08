@@ -4,6 +4,7 @@ import com.virtualca.dto.gst.GstOriginalDocumentOption;
 import com.virtualca.model.gst.GstDocument;
 import com.virtualca.model.gst.GstDocumentStatus;
 import com.virtualca.model.gst.GstDocumentType;
+import com.virtualca.model.gst.GstPartyType;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -26,6 +27,45 @@ public interface GstDocumentRepository extends JpaRepository<GstDocument, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM GstDocument d WHERE d.id = :id AND d.organizationId = :orgId")
     Optional<GstDocument> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("orgId") UUID orgId);
+
+    @Query("""
+            SELECT d FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.partyType = :partyType
+              AND d.partyId = :partyId
+              AND d.status = com.virtualca.model.gst.GstDocumentStatus.POSTED
+              AND d.reversalOfDocumentId IS NULL
+              AND d.outstandingAmount > 0
+              AND d.documentType IN (
+                  com.virtualca.model.gst.GstDocumentType.SALES_INVOICE,
+                  com.virtualca.model.gst.GstDocumentType.PURCHASE_BILL,
+                  com.virtualca.model.gst.GstDocumentType.SALES_DEBIT_NOTE,
+                  com.virtualca.model.gst.GstDocumentType.PURCHASE_DEBIT_NOTE
+              )
+            ORDER BY d.documentDate ASC, d.createdAt ASC, d.id ASC
+            """)
+    List<GstDocument> findOpenTargetsForParty(
+            @Param("orgId") UUID orgId,
+            @Param("partyType") GstPartyType partyType,
+            @Param("partyId") UUID partyId);
+
+    @Query("""
+            SELECT d FROM GstDocument d
+            WHERE d.organizationId = :orgId
+              AND d.partyType = :partyType
+              AND d.partyId = :partyId
+              AND d.status = com.virtualca.model.gst.GstDocumentStatus.POSTED
+              AND d.reversalOfDocumentId IS NULL
+              AND d.documentType IN (
+                  com.virtualca.model.gst.GstDocumentType.SALES_CREDIT_NOTE,
+                  com.virtualca.model.gst.GstDocumentType.PURCHASE_CREDIT_NOTE
+              )
+            ORDER BY d.documentDate ASC, d.createdAt ASC, d.id ASC
+            """)
+    List<GstDocument> findPostedCreditNotesForParty(
+            @Param("orgId") UUID orgId,
+            @Param("partyType") GstPartyType partyType,
+            @Param("partyId") UUID partyId);
 
     @Query("""
             SELECT COALESCE(SUM(d.outstandingAmount), 0)
