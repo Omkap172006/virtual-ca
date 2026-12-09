@@ -5,6 +5,7 @@ import com.virtualca.dto.accounting.fixedassets.*;
 import com.virtualca.model.accounting.FixedAssetStatus;
 import com.virtualca.security.UserPrincipal;
 import com.virtualca.service.accounting.FixedAssetCategoryService;
+import com.virtualca.service.accounting.FixedAssetDepreciationPostingService;
 import com.virtualca.service.accounting.FixedAssetDepreciationScheduleService;
 import com.virtualca.service.accounting.FixedAssetService;
 import org.springframework.http.HttpStatus;
@@ -23,14 +24,17 @@ public class FixedAssetController {
     private final FixedAssetCategoryService categoryService;
     private final FixedAssetService assetService;
     private final FixedAssetDepreciationScheduleService scheduleService;
+    private final FixedAssetDepreciationPostingService postingService;
 
     public FixedAssetController(
             FixedAssetCategoryService categoryService,
             FixedAssetService assetService,
-            FixedAssetDepreciationScheduleService scheduleService) {
+            FixedAssetDepreciationScheduleService scheduleService,
+            FixedAssetDepreciationPostingService postingService) {
         this.categoryService = categoryService;
         this.assetService = assetService;
         this.scheduleService = scheduleService;
+        this.postingService = postingService;
     }
 
     @GetMapping("/categories")
@@ -171,5 +175,47 @@ public class FixedAssetController {
             @PathVariable("id") UUID id,
             @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
         return ResponseEntity.ok(scheduleService.getScheduleSummary(orgId, id));
+    }
+
+    @PostMapping("/depreciation/preview")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<DepreciationPostingPreviewResponse> previewDepreciationPosting(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody DepreciationPostRequest request) {
+        return ResponseEntity.ok(postingService.previewPosting(orgId, request));
+    }
+
+    @PostMapping("/depreciation/post")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<List<DepreciationPostingResponse>> postDepreciation(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody DepreciationPostRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(postingService.postDepreciation(
+                orgId, request, principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/depreciation/postings")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<DepreciationPostingResponse>> getDepreciationPostings(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "assetId", required = false) UUID assetId) {
+        return ResponseEntity.ok(postingService.getPostings(orgId, assetId));
+    }
+
+    @PostMapping("/depreciation/{scheduleLineId}/reverse")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<DepreciationPostingResponse> reverseDepreciationPosting(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("scheduleLineId") UUID scheduleLineId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody DepreciationReverseRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(postingService.reverseDepreciationPosting(
+                orgId, scheduleLineId, request != null ? request.getReason() : null,
+                principal.getId(), principal.getUsername()));
     }
 }

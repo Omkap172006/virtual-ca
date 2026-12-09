@@ -5,6 +5,9 @@ import { ChartOfAccount, Supplier } from '../../types/accounting';
 import {
   CapitalizationSource,
   DepreciationMethod,
+  DepreciationPostRequest,
+  DepreciationPostingPreviewResponse,
+  DepreciationPostingResponse,
   DepreciationScheduleGenerateRequest,
   DepreciationScheduleLineResponse,
   DepreciationScheduleSummaryResponse,
@@ -149,6 +152,16 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [schedLines, setSchedLines] = useState<DepreciationScheduleLineResponse[]>([]);
   const [schedEndDate, setSchedEndDate] = useState('');
   const [schedIsPreview, setSchedIsPreview] = useState(false);
+
+  // Depreciation Posting & Reversal state
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([]);
+  const [postDate, setPostDate] = useState('');
+  const [postPreview, setPostPreview] = useState<DepreciationPostingPreviewResponse | null>(null);
+  const [postConfirmed, setPostConfirmed] = useState(false);
+  const [postIdemKey, setPostIdemKey] = useState('');
+  const [postingsHistory, setPostingsHistory] = useState<DepreciationPostingResponse[]>([]);
+  const [reversingLineId, setReversingLineId] = useState<string | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
 
   const assetAccounts = useMemo(
     () => accounts.filter((a) => a.isActive && a.accountType === 'ASSET'),
@@ -506,20 +519,129 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
     setSchedSummary(null);
     setSchedLines([]);
     setSchedIsPreview(false);
+    setSelectedScheduleIds([]);
+    setPostDate('');
+    setPostPreview(null);
+    setPostConfirmed(false);
+    setPostingsHistory([]);
+    setReversingLineId(null);
+    setReverseReason('');
     const defaultEnd = asset.capitalizationDate
       ? `${Number(asset.capitalizationDate.slice(0, 4)) + 1}-03-31`
       : new Date().toISOString().slice(0, 10);
     setSchedEndDate(defaultEnd);
 
     try {
-      const [sum, lines] = await Promise.all([
+      const [sum, lines, postings] = await Promise.all([
         request('GET', `/api/accounting/fixed-assets/assets/${asset.id}/schedule/summary?organizationId=${organizationId}`),
         request('GET', `/api/accounting/fixed-assets/assets/${asset.id}/schedule?organizationId=${organizationId}`),
+        request('GET', `/api/accounting/fixed-assets/depreciation/postings?organizationId=${organizationId}&assetId=${asset.id}`),
       ]);
       setSchedSummary(sum || null);
       setSchedLines(Array.isArray(lines) ? lines : []);
+      setPostingsHistory(Array.isArray(postings) ? postings : []);
     } catch (err: unknown) {
       setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  };
+
+  const refreshScheduleData = async (assetId: string) => {
+    const [sum, lines, postings] = await Promise.all([
+      request('GET', `/api/accounting/fixed-assets/assets/${assetId}/schedule/summary?organizationId=${organizationId}`),
+      request('GET', `/api/accounting/fixed-assets/assets/${assetId}/schedule?organizationId=${organizationId}`),
+      request('GET', `/api/accounting/fixed-assets/depreciation/postings?organizationId=${organizationId}&assetId=${assetId}`),
+    ]);
+    setSchedSummary(sum || null);
+    setSchedLines(Array.isArray(lines) ? lines : []);
+    setPostingsHistory(Array.isArray(postings) ? postings : []);
+  };
+
+  const toggleScheduleLine = (id: string) => {
+    setPostPreview(null);
+    setPostConfirmed(false);
+    setSelectedScheduleIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handlePreviewPosting = async () => {
+    if (!canManage || selectedScheduleIds.length === 0 || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    setPostConfirmed(false);
+    const payload: DepreciationPostRequest = {
+      scheduleLineIds: selectedScheduleIds,
+      postingDate: postDate || undefined,
+    };
+    try {
+      const preview: DepreciationPostingPreviewResponse = await request(
+        'POST',
+        `/api/accounting/fixed-assets/depreciation/preview?organizationId=${organizationId}`,
+        payload
+      );
+      setPostPreview(preview);
+      setPostIdemKey(
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `dep-${Date.now()}`
+      );
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmPostDepreciation = async () => {
+    if (!canManage || !schedAsset || !postPreview || !postConfirmed || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    const payload: DepreciationPostRequest = {
+      scheduleLineIds: selectedScheduleIds,
+      postingDate: postDate || postPreview.postingDate,
+      idempotencyKey: postIdemKey,
+    };
+    try {
+      await request(
+        'POST',
+        `/api/accounting/fixed-assets/depreciation/post?organizationId=${organizationId}`,
+        payload
+      );
+      setSuccessMsg(t('accounting.fixedAssets.posting.postedMsg'));
+      setSelectedScheduleIds([]);
+      setPostPreview(null);
+      setPostConfirmed(false);
+      await refreshScheduleData(schedAsset.id);
+      await loadAssets();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmReversePosting = async () => {
+    if (!canManage || !schedAsset || !reversingLineId || !reverseReason.trim() || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await request(
+        'POST',
+        `/api/accounting/fixed-assets/depreciation/${reversingLineId}/reverse?organizationId=${organizationId}`,
+        { reason: reverseReason.trim() }
+      );
+      setSuccessMsg(t('accounting.fixedAssets.posting.reversedMsg'));
+      setReversingLineId(null);
+      setReverseReason('');
+      await refreshScheduleData(schedAsset.id);
+      await loadAssets();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1573,6 +1695,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                      {canManage && <th style={{ padding: '8px 10px' }} />}
                       <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.period')}</th>
                       <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.startDate')}</th>
                       <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.endDateCol')}</th>
@@ -1586,6 +1709,18 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   <tbody>
                     {schedLines.map((line) => (
                       <tr key={`${line.scheduleVersion}-${line.periodNumber}`} style={{ borderTop: '1px solid #e5e7eb' }}>
+                        {canManage && (
+                          <td style={{ padding: '8px 10px' }}>
+                            {line.status === 'PLANNED' && line.id && !schedIsPreview && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select period ${line.periodNumber}`}
+                                checked={selectedScheduleIds.includes(line.id)}
+                                onChange={() => toggleScheduleLine(line.id!)}
+                              />
+                            )}
+                          </td>
+                        )}
                         <td style={{ padding: '8px 10px' }}>#{line.periodNumber} (v{line.scheduleVersion})</td>
                         <td style={{ padding: '8px 10px' }}>{line.periodStartDate}</td>
                         <td style={{ padding: '8px 10px' }}>{line.periodEndDate}</td>
@@ -1602,6 +1737,141 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* Posting Controls (OWNER/ADMIN) */}
+            {canManage && selectedScheduleIds.length > 0 && (
+              <div style={{ marginTop: '14px', padding: '12px', borderRadius: '8px', border: '1px solid #e5e7eb', backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
+                    <span>{t('accounting.fixedAssets.posting.date')}</span>
+                    <input type="date" value={postDate} onChange={(e) => setPostDate(e.target.value)} />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={saving}
+                    onClick={handlePreviewPosting}
+                  >
+                    {t('accounting.fixedAssets.posting.previewBtn')}
+                  </button>
+                </div>
+
+                {postPreview && (
+                  <div style={{ padding: '10px', borderRadius: '6px', backgroundColor: '#fff7ed', border: '1px solid #fdba74', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <strong>{t('accounting.fixedAssets.posting.previewTitle')}</strong>
+                    <div>
+                      <strong>{t('accounting.fixedAssets.posting.total')}:</strong>{' '}
+                      {formatCurrency(postPreview.totalDepreciation, currencySymbol)} |{' '}
+                      <strong>{t('accounting.fixedAssets.posting.date')}:</strong> {postPreview.postingDate}
+                      {postPreview.accountingPeriodName && (
+                        <> | <strong>{t('accounting.fixedAssets.posting.period')}:</strong> {postPreview.accountingPeriodName}</>
+                      )}
+                    </div>
+                    {postPreview.lines.length > 0 && (
+                      <div>
+                        <strong>{t('accounting.fixedAssets.posting.debitAccount')}:</strong> {postPreview.lines[0].debitAccountName} |{' '}
+                        <strong>{t('accounting.fixedAssets.posting.creditAccount')}:</strong> {postPreview.lines[0].creditAccountName}
+                      </div>
+                    )}
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                      <input
+                        type="checkbox"
+                        checked={postConfirmed}
+                        onChange={(e) => setPostConfirmed(e.target.checked)}
+                      />
+                      <span>{t('accounting.fixedAssets.posting.confirmCheckbox')}</span>
+                    </label>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                        disabled={saving || !postConfirmed}
+                        onClick={handleConfirmPostDepreciation}
+                      >
+                        {t('accounting.fixedAssets.posting.confirmBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Posting History */}
+            {postingsHistory.length > 0 && (
+              <div style={{ marginTop: '16px' }}>
+                <h4 style={{ margin: '0 0 8px' }}>{t('accounting.fixedAssets.posting.historyTitle')}</h4>
+                <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                  <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                        <th style={{ padding: '6px 10px' }}>{t('accounting.fixedAssets.schedule.period')}</th>
+                        <th style={{ padding: '6px 10px' }}>{t('accounting.fixedAssets.posting.date')}</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.schedule.depreciation')}</th>
+                        <th style={{ padding: '6px 10px' }}>{t('accounting.fixedAssets.posting.journalRef')}</th>
+                        <th style={{ padding: '6px 10px' }}>{t('accounting.fixedAssets.fields.status')}</th>
+                        {canManage && <th style={{ padding: '6px 10px', textAlign: 'right' }}>{t('members.actions')}</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {postingsHistory.map((p) => (
+                        <tr key={p.scheduleLineId} style={{ borderTop: '1px solid #e5e7eb' }}>
+                          <td style={{ padding: '6px 10px' }}>#{p.periodNumber}</td>
+                          <td style={{ padding: '6px 10px' }}>{p.postingDate || p.periodEndDate}</td>
+                          <td style={{ padding: '6px 10px', textAlign: 'right' }}>{formatCurrency(p.depreciationAmount, currencySymbol)}</td>
+                          <td style={{ padding: '6px 10px' }}>{p.journalEntryNumber || p.journalEntryId || '—'}</td>
+                          <td style={{ padding: '6px 10px' }}>
+                            {t(`accounting.fixedAssets.schedule.status.${p.status}`)}
+                            {p.reversalReason && <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{p.reversalReason}</div>}
+                          </td>
+                          {canManage && (
+                            <td style={{ padding: '6px 10px', textAlign: 'right' }}>
+                              {p.status === 'POSTED' && (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => {
+                                    setReversingLineId(p.scheduleLineId);
+                                    setReverseReason('');
+                                  }}
+                                >
+                                  {t('accounting.fixedAssets.posting.reverseBtn')}
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {reversingLineId && canManage && (
+                  <div style={{ marginTop: '10px', padding: '10px', borderRadius: '6px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      aria-label={t('accounting.fixedAssets.posting.reverseReason')}
+                      placeholder={t('accounting.fixedAssets.posting.reverseReason')}
+                      value={reverseReason}
+                      onChange={(e) => setReverseReason(e.target.value)}
+                      style={{ flex: '1 1 220px', padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                      disabled={saving || !reverseReason.trim()}
+                      onClick={handleConfirmReversePosting}
+                    >
+                      {t('accounting.fixedAssets.posting.confirmReverseBtn')}
+                    </button>
+                    <button type="button" className="btn-secondary" onClick={() => setReversingLineId(null)}>
+                      {t('accounting.fixedAssets.actions.cancel')}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

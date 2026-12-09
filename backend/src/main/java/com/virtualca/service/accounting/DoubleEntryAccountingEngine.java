@@ -5,6 +5,7 @@ import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
 import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
+import com.virtualca.repository.accounting.FixedAssetDepreciationScheduleRepository;
 import com.virtualca.repository.accounting.FixedAssetRepository;
 import com.virtualca.repository.accounting.JournalEntryLineRepository;
 import com.virtualca.repository.accounting.JournalEntryRepository;
@@ -36,6 +37,9 @@ public class DoubleEntryAccountingEngine {
 
     @Autowired(required = false)
     private FixedAssetRepository fixedAssetRepository;
+
+    @Autowired(required = false)
+    private FixedAssetDepreciationScheduleRepository fixedAssetScheduleRepository;
 
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
@@ -334,6 +338,12 @@ public class DoubleEntryAccountingEngine {
                         organizationId, original.getId(), FixedAssetStatus.DRAFT)) {
             throw new IllegalStateException(
                     "Cannot reverse journal entry linked to a capitalized fixed asset");
+        }
+        if (fixedAssetScheduleRepository != null
+                && fixedAssetScheduleRepository.existsByOrganizationIdAndJournalEntryIdAndStatus(
+                        organizationId, original.getId(), DepreciationScheduleStatus.POSTED)) {
+            throw new IllegalStateException(
+                    "Cannot reverse depreciation journal entry directly; use the fixed asset depreciation reversal workflow");
         }
 
         LocalDate reversalDate = LocalDate.now();

@@ -215,3 +215,54 @@ export interface DepreciationScheduleSummaryResponse {
   totalPostedDepreciation: number;
   remainingNbv: number;
 }
+
+export interface DepreciationPostRequest {
+  scheduleLineIds: string[];
+  postingDate?: string;
+  idempotencyKey?: string;
+  description?: string;
+}
+
+export interface DepreciationPostingPreviewLine {
+  scheduleLineId: string;
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  periodNumber: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  depreciationAmount: number;
+  debitAccountId: string;
+  debitAccountName: string;
+  creditAccountId: string;
+  creditAccountName: string;
+}
+
+export interface DepreciationPostingPreviewResponse {
+  postingDate: string;
+  accountingPeriodId?: string | null;
+  accountingPeriodName?: string | null;
+  totalDepreciation: number;
+  lines: DepreciationPostingPreviewLine[];
+}
+
+export interface DepreciationPostingResponse {
+  scheduleLineId: string;
+  assetId: string;
+  assetCode?: string | null;
+  assetName?: string | null;
+  scheduleVersion: number;
+  periodNumber: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  depreciationAmount: number;
+  status: DepreciationScheduleStatus;
+  postingDate?: string | null;
+  journalEntryId?: string | null;
+  journalEntryNumber?: string | null;
+  reversalJournalEntryId?: string | null;
+  reversalReason?: string | null;
+  postedAt?: string | null;
+  reversedAt?: string | null;
+  idempotentReplay: boolean;
+}

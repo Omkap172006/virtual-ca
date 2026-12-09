@@ -64,6 +64,30 @@ public class FixedAssetDepreciationSchedule {
     @Column(name = "journal_entry_id")
     private UUID journalEntryId;
 
+    @Column(name = "posting_date")
+    private LocalDate postingDate;
+
+    @Column(name = "posting_idempotency_key", length = 120)
+    private String postingIdempotencyKey;
+
+    @Column(name = "posted_by")
+    private UUID postedBy;
+
+    @Column(name = "posted_at")
+    private OffsetDateTime postedAt;
+
+    @Column(name = "reversal_journal_entry_id")
+    private UUID reversalJournalEntryId;
+
+    @Column(name = "reversed_by")
+    private UUID reversedBy;
+
+    @Column(name = "reversed_at")
+    private OffsetDateTime reversedAt;
+
+    @Column(name = "reversal_reason", length = 500)
+    private String reversalReason;
+
     @Column(name = "created_by")
     private UUID createdBy;
 
@@ -111,6 +135,22 @@ public class FixedAssetDepreciationSchedule {
     public void setStatus(DepreciationScheduleStatus status) { this.status = status; }
     public UUID getJournalEntryId() { return journalEntryId; }
     public void setJournalEntryId(UUID journalEntryId) { this.journalEntryId = journalEntryId; }
+    public LocalDate getPostingDate() { return postingDate; }
+    public void setPostingDate(LocalDate postingDate) { this.postingDate = postingDate; }
+    public String getPostingIdempotencyKey() { return postingIdempotencyKey; }
+    public void setPostingIdempotencyKey(String postingIdempotencyKey) { this.postingIdempotencyKey = postingIdempotencyKey; }
+    public UUID getPostedBy() { return postedBy; }
+    public void setPostedBy(UUID postedBy) { this.postedBy = postedBy; }
+    public OffsetDateTime getPostedAt() { return postedAt; }
+    public void setPostedAt(OffsetDateTime postedAt) { this.postedAt = postedAt; }
+    public UUID getReversalJournalEntryId() { return reversalJournalEntryId; }
+    public void setReversalJournalEntryId(UUID reversalJournalEntryId) { this.reversalJournalEntryId = reversalJournalEntryId; }
+    public UUID getReversedBy() { return reversedBy; }
+    public void setReversedBy(UUID reversedBy) { this.reversedBy = reversedBy; }
+    public OffsetDateTime getReversedAt() { return reversedAt; }
+    public void setReversedAt(OffsetDateTime reversedAt) { this.reversedAt = reversedAt; }
+    public String getReversalReason() { return reversalReason; }
+    public void setReversalReason(String reversalReason) { this.reversalReason = reversalReason; }
     public UUID getCreatedBy() { return createdBy; }
     public void setCreatedBy(UUID createdBy) { this.createdBy = createdBy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

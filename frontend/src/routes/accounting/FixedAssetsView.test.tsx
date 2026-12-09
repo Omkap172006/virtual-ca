@@ -533,4 +533,154 @@ describe('FixedAssetsView', () => {
       );
     });
   });
+
+  it('supports depreciation posting preview, confirmation, posting history, and reversal with mandatory reason', async () => {
+    const plannedLine = {
+      id: 'sched-1',
+      assetId: 'asset-2',
+      scheduleVersion: 1,
+      periodNumber: 1,
+      periodYear: 2026,
+      periodMonth: 4,
+      periodStartDate: '2026-04-01',
+      periodEndDate: '2026-04-30',
+      openingNbv: 120000,
+      depreciationAmount: 10000,
+      closingAccumulatedDepreciation: 10000,
+      closingNbv: 110000,
+      calculationMethod: 'SLM',
+      status: 'PLANNED',
+    };
+    const postedHistory = [
+      {
+        scheduleLineId: 'sched-0',
+        assetId: 'asset-2',
+        scheduleVersion: 1,
+        periodNumber: 1,
+        periodStartDate: '2026-04-01',
+        periodEndDate: '2026-04-30',
+        depreciationAmount: 10000,
+        status: 'POSTED',
+        postingDate: '2026-04-30',
+        journalEntryId: 'je-dep-1',
+        journalEntryNumber: 'JE-DEP-001',
+      },
+    ];
+
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'GET' && url.includes('/schedule/summary')) {
+        return Promise.resolve({
+          assetId: 'asset-2',
+          assetCode: 'FA-002',
+          assetName: 'Dell Server',
+          assetStatus: 'ACTIVE',
+          method: 'SLM',
+          usefulLifeMonths: 12,
+          cost: 120000,
+          residualValue: 0,
+          activeScheduleVersion: 1,
+          plannedPeriodCount: 1,
+          postedPeriodCount: 1,
+          totalPlannedDepreciation: 10000,
+          totalPostedDepreciation: 10000,
+          remainingNbv: 110000,
+        });
+      }
+      if (method === 'GET' && url.includes('/schedule')) {
+        return Promise.resolve([plannedLine]);
+      }
+      if (method === 'GET' && url.includes('/depreciation/postings')) {
+        return Promise.resolve(postedHistory);
+      }
+      if (method === 'POST' && url.includes('/depreciation/preview')) {
+        return Promise.resolve({
+          postingDate: '2026-04-30',
+          accountingPeriodName: 'Apr 2026',
+          totalDepreciation: 10000,
+          lines: [
+            {
+              scheduleLineId: 'sched-1',
+              assetId: 'asset-2',
+              assetCode: 'FA-002',
+              assetName: 'Dell Server',
+              periodNumber: 1,
+              periodStartDate: '2026-04-01',
+              periodEndDate: '2026-04-30',
+              depreciationAmount: 10000,
+              debitAccountId: 'coa-exp-1',
+              debitAccountName: '5510 — Depreciation Expense',
+              creditAccountId: 'coa-accum-1',
+              creditAccountName: '1590 — Accumulated Depr IT',
+            },
+          ],
+        });
+      }
+      if (method === 'POST' && url.includes('/depreciation/post')) {
+        return Promise.resolve(postedHistory);
+      }
+      if (method === 'POST' && url.includes('/reverse')) {
+        return Promise.resolve({ ...postedHistory[0], status: 'REVERSED' });
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [activeAsset],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderView(true);
+    await screen.findByText('FA-002');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+
+    expect(await screen.findByText('JE-DEP-001')).toBeInTheDocument();
+
+    // Select period and preview posting
+    fireEvent.click(screen.getByLabelText('Select period 1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Posting' }));
+
+    expect(await screen.findByText(/Depreciation Posting Preview/)).toBeInTheDocument();
+    expect(screen.getByText(/5510 — Depreciation Expense/)).toBeInTheDocument();
+    expect(screen.getByText(/1590 — Accumulated Depr IT/)).toBeInTheDocument();
+
+    const confirmPostBtn = screen.getByRole('button', { name: 'Confirm & Post Depreciation' });
+    expect(confirmPostBtn).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I confirm posting these depreciation journal entries/));
+    expect(confirmPostBtn).toBeEnabled();
+    fireEvent.click(confirmPostBtn);
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/depreciation/post?organizationId=org-1',
+        expect.objectContaining({ scheduleLineIds: ['sched-1'] })
+      );
+    });
+
+    // Reverse posting with mandatory reason
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
+    const confirmRevBtn = screen.getByRole('button', { name: 'Confirm Reversal' });
+    expect(confirmRevBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Reversal Reason'), {
+      target: { value: 'Period adjustment' },
+    });
+    expect(confirmRevBtn).toBeEnabled();
+    fireEvent.click(confirmRevBtn);
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/depreciation/sched-0/reverse?organizationId=org-1',
+        { reason: 'Period adjustment' }
+      );
+    });
+  });
 });
