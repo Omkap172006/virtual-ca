@@ -121,7 +121,7 @@ describe('BankAccountsView', () => {
     await waitFor(() => {
       expect(screen.getByText('HDFC Bank')).toBeInTheDocument();
     });
-    expect(screen.getByText('बँक खाती')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'बँक खाती' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /\+ बँक खाते जोडा/i })).not.toBeInTheDocument();
   });
 });

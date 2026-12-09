@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import { ChartOfAccount } from '../../types/accounting';
 import { BankAccountResponse, BankAccountType } from '../../types/banking';
+import { BankStatementsView } from './BankStatementsView';
 
 interface BankAccountsViewProps {
   organizationId: string;
@@ -26,6 +27,7 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   const { request } = useApi();
 
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
+  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements'>('accounts');
   const [activeOnly, setActiveOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -180,6 +182,48 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', borderBottom: '1px solid #E5E7EB', paddingBottom: '0.6rem' }}>
+        <button
+          type="button"
+          onClick={() => setBankingSubTab('accounts')}
+          style={{
+            padding: '0.45rem 0.9rem',
+            borderRadius: '8px',
+            border: '1px solid #FF6600',
+            background: bankingSubTab === 'accounts' ? '#FF6600' : '#FFFFFF',
+            color: bankingSubTab === 'accounts' ? '#FFFFFF' : '#FF6600',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('accounting.banking.title', 'Bank Accounts')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setBankingSubTab('statements')}
+          style={{
+            padding: '0.45rem 0.9rem',
+            borderRadius: '8px',
+            border: '1px solid #FF6600',
+            background: bankingSubTab === 'statements' ? '#FF6600' : '#FFFFFF',
+            color: bankingSubTab === 'statements' ? '#FFFFFF' : '#FF6600',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('accounting.banking.statements.navTitle', 'Bank Statements & Register')}
+        </button>
+      </div>
+
+      {bankingSubTab === 'statements' ? (
+        <BankStatementsView
+          organizationId={organizationId}
+          currencySymbol={currencySymbol}
+          canManage={canManage}
+          bankAccounts={bankAccounts}
+        />
+      ) : (
+        <>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1.35rem', color: '#111827' }}>
@@ -475,6 +519,8 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </div>
   );

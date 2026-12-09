@@ -12,9 +12,10 @@ export const useApi = () => {
 
   const request = useCallback(
     async (method: string, url: string, body?: unknown) => {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
+      const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+      const headers: Record<string, string> = isFormData
+        ? {}
+        : { 'Content-Type': 'application/json' };
 
       const isPublicAuthRoute = url.startsWith('/api/auth/login') || url.startsWith('/api/auth/register');
 
@@ -33,7 +34,7 @@ export const useApi = () => {
         method,
         headers,
         credentials: 'include',
-        body: body ? JSON.stringify(body) : undefined,
+        body: body ? (isFormData ? (body as FormData) : JSON.stringify(body)) : undefined,
       });
 
       if (!response.ok) {
