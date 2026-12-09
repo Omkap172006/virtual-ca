@@ -118,7 +118,7 @@ public class BankAccountService {
                                                  BankAccountUpdateRequest request,
                                                  UUID actorUserId,
                                                  String actorEmail) {
-        BankAccount entity = bankAccountRepository.findByIdAndOrganizationId(id, organizationId)
+        BankAccount entity = bankAccountRepository.findByIdAndOrganizationIdForUpdate(id, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bank account not found in organization"));
         ChartOfAccount ledger = validateBankLedger(organizationId, request.getLedgerAccountId());
         if (bankAccountRepository.existsByOrganizationIdAndLedgerAccountIdAndIdNot(organizationId, ledger.getId(), id)) {
@@ -161,7 +161,7 @@ public class BankAccountService {
                                          boolean active,
                                          UUID actorUserId,
                                          String actorEmail) {
-        BankAccount entity = bankAccountRepository.findByIdAndOrganizationId(id, organizationId)
+        BankAccount entity = bankAccountRepository.findByIdAndOrganizationIdForUpdate(id, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bank account not found in organization"));
         entity.setActive(active);
         if (!active && entity.isDefault()) {
@@ -178,7 +178,7 @@ public class BankAccountService {
                                           UUID id,
                                           UUID actorUserId,
                                           String actorEmail) {
-        BankAccount entity = bankAccountRepository.findByIdAndOrganizationId(id, organizationId)
+        BankAccount entity = bankAccountRepository.findByIdAndOrganizationIdForUpdate(id, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bank account not found in organization"));
         if (!entity.isActive()) {
             throw new IllegalStateException("Inactive bank account cannot be set as default");

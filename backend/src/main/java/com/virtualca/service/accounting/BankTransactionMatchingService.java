@@ -234,13 +234,12 @@ public class BankTransactionMatchingService {
 
         BankAccount bankAccount = requireBankAccount(organizationId, tx.getBankAccountId());
 
-        // Resolve journal entry IDs so we lock JournalEntry -> JournalEntryLine in deterministic ascending UUID order
+        // Resolve journal entry IDs via scalar projection so neither JournalEntry nor JournalEntryLine enters L1 cache before locking
         Map<UUID, UUID> lineToEntryId = new HashMap<>();
         for (UUID lineId : seenLineIds) {
-            JournalEntryLine line = journalEntryLineRepository.findById(lineId)
-                    .filter(l -> l.getJournalEntry() != null && organizationId.equals(l.getJournalEntry().getOrganizationId()))
+            UUID entryId = journalEntryLineRepository.findJournalEntryIdByLineIdAndOrganizationId(lineId, organizationId)
                     .orElseThrow(() -> new ResourceNotFoundException("Journal entry line not found: " + lineId));
-            lineToEntryId.put(lineId, line.getJournalEntry().getId());
+            lineToEntryId.put(lineId, entryId);
         }
 
         // Lock 2: Distinct JournalEntries in ascending UUID order

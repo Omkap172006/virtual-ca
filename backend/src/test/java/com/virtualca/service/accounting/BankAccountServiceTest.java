@@ -144,7 +144,7 @@ class BankAccountServiceTest {
         inactive.setId(id);
         inactive.setOrganizationId(orgId);
         inactive.setActive(false);
-        when(bankAccountRepository.findByIdAndOrganizationId(id, orgId)).thenReturn(Optional.of(inactive));
+        when(bankAccountRepository.findByIdAndOrganizationIdForUpdate(id, orgId)).thenReturn(Optional.of(inactive));
 
         assertThrows(IllegalStateException.class, () -> service.setDefault(orgId, id, userId, "a@b.com"));
     }

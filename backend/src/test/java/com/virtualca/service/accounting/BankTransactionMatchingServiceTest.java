@@ -131,8 +131,8 @@ class BankTransactionMatchingServiceTest {
 
         when(transactionRepository.findByIdAndOrganizationIdForUpdate(txId, orgId)).thenReturn(Optional.of(tx));
         when(bankAccountRepository.findByIdAndOrganizationId(bankAccountId, orgId)).thenReturn(Optional.of(bankAccount));
-        when(journalEntryLineRepository.findById(line1Id)).thenReturn(Optional.of(line1));
-        when(journalEntryLineRepository.findById(line2Id)).thenReturn(Optional.of(line2));
+        when(journalEntryLineRepository.findJournalEntryIdByLineIdAndOrganizationId(line1Id, orgId)).thenReturn(Optional.of(je1Id));
+        when(journalEntryLineRepository.findJournalEntryIdByLineIdAndOrganizationId(line2Id, orgId)).thenReturn(Optional.of(je2Id));
         when(journalEntryRepository.findByIdAndOrganizationIdForUpdate(je1Id, orgId)).thenReturn(Optional.of(line1.getJournalEntry()));
         when(journalEntryRepository.findByIdAndOrganizationIdForUpdate(je2Id, orgId)).thenReturn(Optional.of(line2.getJournalEntry()));
         when(journalEntryLineRepository.findByIdAndOrganizationIdForUpdate(line1Id, orgId)).thenReturn(Optional.of(line1));
@@ -185,7 +185,7 @@ class BankTransactionMatchingServiceTest {
         JournalEntryLine creditLine = buildBookLine(lineId, jeId, bankLedgerId, JournalEntryStatus.POSTED, "0.0000", "200.0000", LocalDate.now(), null, "Pay");
         when(transactionRepository.findByIdAndOrganizationIdForUpdate(txId, orgId)).thenReturn(Optional.of(tx));
         when(bankAccountRepository.findByIdAndOrganizationId(bankAccountId, orgId)).thenReturn(Optional.of(bankAccount));
-        when(journalEntryLineRepository.findById(lineId)).thenReturn(Optional.of(creditLine));
+        when(journalEntryLineRepository.findJournalEntryIdByLineIdAndOrganizationId(lineId, orgId)).thenReturn(Optional.of(jeId));
         when(journalEntryRepository.findByIdAndOrganizationIdForUpdate(jeId, orgId)).thenReturn(Optional.of(creditLine.getJournalEntry()));
         when(journalEntryLineRepository.findByIdAndOrganizationIdForUpdate(lineId, orgId)).thenReturn(Optional.of(creditLine));
         when(matchRepository.sumActiveMatchedForTransaction(orgId, txId)).thenReturn(new BigDecimal("60.0000"));
@@ -202,7 +202,6 @@ class BankTransactionMatchingServiceTest {
 
         // Wrong ledger
         JournalEntryLine wrongLedgerLine = buildBookLine(lineId, jeId, otherLedgerId, JournalEntryStatus.POSTED, "100.0000", "0.0000", LocalDate.now(), null, "Wrong");
-        when(journalEntryLineRepository.findById(lineId)).thenReturn(Optional.of(wrongLedgerLine));
         when(journalEntryLineRepository.findByIdAndOrganizationIdForUpdate(lineId, orgId)).thenReturn(Optional.of(wrongLedgerLine));
         assertThrows(IllegalArgumentException.class, () ->
                 service.createMatches(orgId, txId, new BankMatchCreateRequest(List.of(
@@ -210,7 +209,6 @@ class BankTransactionMatchingServiceTest {
 
         // Draft / Reversed entry
         JournalEntryLine draftLine = buildBookLine(lineId, jeId, bankLedgerId, JournalEntryStatus.DRAFT, "100.0000", "0.0000", LocalDate.now(), null, "Draft");
-        when(journalEntryLineRepository.findById(lineId)).thenReturn(Optional.of(draftLine));
         when(journalEntryRepository.findByIdAndOrganizationIdForUpdate(jeId, orgId)).thenReturn(Optional.of(draftLine.getJournalEntry()));
         when(journalEntryLineRepository.findByIdAndOrganizationIdForUpdate(lineId, orgId)).thenReturn(Optional.of(draftLine));
         assertThrows(IllegalStateException.class, () ->

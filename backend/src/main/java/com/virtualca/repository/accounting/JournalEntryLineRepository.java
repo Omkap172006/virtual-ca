@@ -26,6 +26,11 @@ public interface JournalEntryLineRepository
             @Param("id") UUID id,
             @Param("orgId") UUID orgId);
 
+    @Query("SELECT j.id FROM JournalEntryLine l JOIN l.journalEntry j WHERE l.id = :id AND j.organizationId = :orgId")
+    Optional<UUID> findJournalEntryIdByLineIdAndOrganizationId(
+            @Param("id") UUID id,
+            @Param("orgId") UUID orgId);
+
     @Query("SELECT l FROM JournalEntryLine l JOIN FETCH l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND l.accountId = :accountId " +
            "AND j.status = 'POSTED' AND j.reversalOfEntryId IS NULL AND j.reversedByEntryId IS NULL " +
