@@ -4,6 +4,7 @@ import { useApi } from '../../hooks/useApi';
 import { ChartOfAccount } from '../../types/accounting';
 import { BankAccountResponse, BankAccountType } from '../../types/banking';
 import { BankStatementsView } from './BankStatementsView';
+import { BankMatchingView } from './BankMatchingView';
 
 interface BankAccountsViewProps {
   organizationId: string;
@@ -27,7 +28,7 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   const { request } = useApi();
 
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
-  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements'>('accounts');
+  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements' | 'matching'>('accounts');
   const [activeOnly, setActiveOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -213,10 +214,32 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
         >
           {t('accounting.banking.statements.navTitle', 'Bank Statements & Register')}
         </button>
+        <button
+          type="button"
+          onClick={() => setBankingSubTab('matching')}
+          style={{
+            padding: '0.45rem 0.9rem',
+            borderRadius: '8px',
+            border: '1px solid #FF6600',
+            background: bankingSubTab === 'matching' ? '#FF6600' : '#FFFFFF',
+            color: bankingSubTab === 'matching' ? '#FFFFFF' : '#FF6600',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('accounting.banking.matching.navTitle', 'Transaction Matching')}
+        </button>
       </div>
 
       {bankingSubTab === 'statements' ? (
         <BankStatementsView
+          organizationId={organizationId}
+          currencySymbol={currencySymbol}
+          canManage={canManage}
+          bankAccounts={bankAccounts}
+        />
+      ) : bankingSubTab === 'matching' ? (
+        <BankMatchingView
           organizationId={organizationId}
           currencySymbol={currencySymbol}
           canManage={canManage}

@@ -261,7 +261,7 @@ class AccountingEngineTest {
         l2.setCreditAmount(new BigDecimal("2000.0000"));
         original.addLine(l2);
 
-        when(journalRepository.findById(entryId)).thenReturn(Optional.of(original));
+        when(journalRepository.findByIdAndOrganizationIdForUpdate(entryId, orgId)).thenReturn(Optional.of(original));
         when(journalLineRepository.findByJournalEntryIdOrderByLineNumberAsc(entryId)).thenReturn(List.of(l1, l2));
         when(coaRepository.findAllById(any())).thenReturn(List.of(cash, rent));
         when(journalRepository.save(any(JournalEntry.class))).thenAnswer(i -> {
@@ -500,7 +500,7 @@ class AccountingEngineTest {
         reversedEntry.setStatus(JournalEntryStatus.REVERSED);
         reversedEntry.setReversedByEntryId(UUID.randomUUID());
 
-        when(journalRepository.findById(entryId)).thenReturn(Optional.of(reversedEntry));
+        when(journalRepository.findByIdAndOrganizationIdForUpdate(entryId, orgId)).thenReturn(Optional.of(reversedEntry));
 
         assertThrows(IllegalStateException.class, () ->
                 accountingEngine.reverseJournalEntry(orgId, entryId, "Duplicate attempt", userId, userEmail)

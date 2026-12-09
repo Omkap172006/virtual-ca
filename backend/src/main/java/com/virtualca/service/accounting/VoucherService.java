@@ -33,6 +33,9 @@ public class VoucherService {
     @Autowired(required = false)
     private ArApAllocationRepository arApAllocationRepository;
 
+    @Autowired(required = false)
+    private BankTransactionMatchRepository bankTransactionMatchRepository;
+
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
                           DoubleEntryAccountingEngine doubleEntryEngine,
@@ -385,6 +388,13 @@ public class VoucherService {
                         organizationId, original.getId(), ArApAllocationStatus.ACTIVE)) {
             throw new IllegalStateException(
                     "Cannot reverse voucher while active AR/AP allocations depend on it; reverse active allocations first");
+        }
+        if (bankTransactionMatchRepository != null
+                && original.getJournalEntryId() != null
+                && bankTransactionMatchRepository.existsByOrganizationIdAndJournalEntryIdAndStatus(
+                        organizationId, original.getJournalEntryId(), BankMatchStatus.ACTIVE)) {
+            throw new IllegalStateException(
+                    "Cannot reverse voucher while active bank statement matches exist; unmatch the bank transactions first");
         }
         if (original.getJournalEntryId() == null) {
             throw new IllegalStateException("Original voucher has no linked journal entry to reverse");

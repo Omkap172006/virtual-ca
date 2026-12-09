@@ -90,3 +90,77 @@ export interface BankStatementTransactionResponse {
   status: BankTransactionStatus;
   createdAt?: string;
 }
+
+export type BankMatchStatus = 'ACTIVE' | 'REVERSED';
+export type BankMatchSource = 'MANUAL' | 'SUGGESTED';
+
+export interface BookEntryCandidateResponse {
+  journalEntryId: string;
+  journalEntryLineId: string;
+  entryNumber: string;
+  entryDate: string;
+  referenceNumber?: string | null;
+  description?: string | null;
+  voucherId?: string | null;
+  voucherNumber?: string | null;
+  voucherType?: string | null;
+  bookSide: 'DEBIT' | 'CREDIT';
+  expectedStatementDirection: BankTransactionDirection;
+  lineAmount: number;
+  matchedAmount: number;
+  unmatchedAmount: number;
+}
+
+export interface BankMatchSuggestionResponse {
+  bookEntry: BookEntryCandidateResponse;
+  suggestedMatchAmount: number;
+  score: number;
+  matchReasons: string[];
+}
+
+export interface BankTransactionMatchResponse {
+  id: string;
+  bankAccountId: string;
+  bankStatementTransactionId: string;
+  transactionDate?: string | null;
+  transactionDescription?: string | null;
+  transactionReference?: string | null;
+  transactionDirection?: BankTransactionDirection | null;
+  transactionAmount?: number | null;
+  journalEntryId: string;
+  journalEntryLineId: string;
+  entryNumber?: string | null;
+  entryDate?: string | null;
+  voucherId?: string | null;
+  voucherNumber?: string | null;
+  voucherType?: string | null;
+  entryReference?: string | null;
+  bookLineDescription?: string | null;
+  bookSide?: 'DEBIT' | 'CREDIT' | null;
+  bookLineAmount?: number | null;
+  matchedAmount: number;
+  status: BankMatchStatus;
+  matchSource: BankMatchSource;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt?: string | null;
+  reversedBy?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+}
+
+export interface BankMatchingSummaryResponse {
+  bankAccountId: string;
+  totalTransactions: number;
+  unmatchedCount: number;
+  partialCount: number;
+  matchedCount: number;
+  ignoredCount: number;
+  totalStatementAmount: number;
+  matchedStatementAmount: number;
+  unmatchedStatementAmount: number;
+  eligibleBookEntriesCount: number;
+  totalBookAmount: number;
+  matchedBookAmount: number;
+  unmatchedBookAmount: number;
+}

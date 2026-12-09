@@ -1,7 +1,10 @@
 package com.virtualca.repository.accounting;
 
 import com.virtualca.model.accounting.JournalEntryLine;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -9,11 +12,27 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface JournalEntryLineRepository extends JpaRepository<JournalEntryLine, UUID> {
+public interface JournalEntryLineRepository
+        extends JpaRepository<JournalEntryLine, UUID>, JpaSpecificationExecutor<JournalEntryLine> {
     List<JournalEntryLine> findByJournalEntryIdOrderByLineNumberAsc(UUID journalEntryId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j WHERE l.id = :id AND j.organizationId = :orgId")
+    Optional<JournalEntryLine> findByIdAndOrganizationIdForUpdate(
+            @Param("id") UUID id,
+            @Param("orgId") UUID orgId);
+
+    @Query("SELECT l FROM JournalEntryLine l JOIN FETCH l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId " +
+           "AND j.status = 'POSTED' AND j.reversalOfEntryId IS NULL AND j.reversedByEntryId IS NULL " +
+           "ORDER BY j.entryDate DESC, j.createdAt DESC, l.lineNumber ASC")
+    List<JournalEntryLine> findEligiblePostedBankLines(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId);
 
     @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +

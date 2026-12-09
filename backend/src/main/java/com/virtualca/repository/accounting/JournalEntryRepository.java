@@ -2,7 +2,11 @@ package com.virtualca.repository.accounting;
 
 import com.virtualca.model.accounting.JournalEntry;
 import com.virtualca.model.accounting.JournalEntryStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -12,6 +16,11 @@ import java.util.UUID;
 
 @Repository
 public interface JournalEntryRepository extends JpaRepository<JournalEntry, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT j FROM JournalEntry j WHERE j.id = :id AND j.organizationId = :orgId")
+    Optional<JournalEntry> findByIdAndOrganizationIdForUpdate(
+            @Param("id") UUID id,
+            @Param("orgId") UUID orgId);
     List<JournalEntry> findByOrganizationIdOrderByEntryDateDescCreatedAtDesc(UUID organizationId);
     List<JournalEntry> findByOrganizationIdAndStatusOrderByEntryDateDescCreatedAtDesc(UUID organizationId, JournalEntryStatus status);
     List<JournalEntry> findByOrganizationIdAndEntryDateBetweenOrderByEntryDateAscCreatedAtAsc(

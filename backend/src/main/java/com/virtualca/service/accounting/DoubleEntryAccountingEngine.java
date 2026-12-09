@@ -3,11 +3,13 @@ package com.virtualca.service.accounting;
 import com.virtualca.dto.accounting.*;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
+import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
 import com.virtualca.repository.accounting.JournalEntryLineRepository;
 import com.virtualca.repository.accounting.JournalEntryRepository;
 import com.virtualca.repository.accounting.JournalSequenceRepository;
 import com.virtualca.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,9 @@ public class DoubleEntryAccountingEngine {
     private final JournalSequenceRepository sequenceRepository;
     private final AccountingPeriodService periodService;
     private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private BankTransactionMatchRepository bankTransactionMatchRepository;
 
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
@@ -305,8 +310,7 @@ public class DoubleEntryAccountingEngine {
     @Transactional
     public JournalEntryResponse reverseJournalEntry(UUID organizationId, UUID entryId, String reversalReason,
                                                     UUID actorUserId, String actorEmail) {
-        JournalEntry original = entryRepository.findById(entryId)
-                .filter(e -> e.getOrganizationId().equals(organizationId))
+        JournalEntry original = entryRepository.findByIdAndOrganizationIdForUpdate(entryId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal entry not found with id: " + entryId));
 
         if (original.getStatus() != JournalEntryStatus.POSTED) {
@@ -314,6 +318,12 @@ public class DoubleEntryAccountingEngine {
         }
         if (original.getReversedByEntryId() != null || original.getStatus() == JournalEntryStatus.REVERSED) {
             throw new IllegalStateException("Journal entry " + original.getEntryNumber() + " has already been reversed");
+        }
+        if (bankTransactionMatchRepository != null
+                && bankTransactionMatchRepository.existsByOrganizationIdAndJournalEntryIdAndStatus(
+                        organizationId, original.getId(), BankMatchStatus.ACTIVE)) {
+            throw new IllegalStateException(
+                    "Cannot reverse journal entry while active bank statement matches exist; unmatch the bank transactions first");
         }
 
         LocalDate reversalDate = LocalDate.now();
