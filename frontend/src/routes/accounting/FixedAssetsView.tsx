@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import { ChartOfAccount, Supplier } from '../../types/accounting';
 import {
+  CapitalizationSource,
   DepreciationMethod,
+  FixedAssetCapitalizationOptionsResponse,
+  FixedAssetCapitalizationResponse,
+  FixedAssetCapitalizeRequest,
   FixedAssetCategoryRequest,
   FixedAssetCategoryResponse,
   FixedAssetRequest,
@@ -122,6 +126,19 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [catDeprExpenseAccountId, setCatDeprExpenseAccountId] = useState('');
   const [catDisposalAccountId, setCatDisposalAccountId] = useState('');
   const [catIsActive, setCatIsActive] = useState(true);
+
+  // Capitalization modal state
+  const [capAsset, setCapAsset] = useState<FixedAssetResponse | null>(null);
+  const [capOptions, setCapOptions] = useState<FixedAssetCapitalizationOptionsResponse | null>(null);
+  const [capSourceType, setCapSourceType] = useState<CapitalizationSource>('DIRECT_ACQUISITION');
+  const [capFundingAccountId, setCapFundingAccountId] = useState('');
+  const [capSelectedTx, setCapSelectedTx] = useState(''); // "VOUCHER:<id>" or "JE:<id>"
+  const [capDate, setCapDate] = useState('');
+  const [capAmount, setCapAmount] = useState('');
+  const [capRefNumber, setCapRefNumber] = useState('');
+  const [capDescription, setCapDescription] = useState('');
+  const [capConfirmed, setCapConfirmed] = useState(false);
+  const [capIdemKey, setCapIdemKey] = useState('');
 
   const assetAccounts = useMemo(
     () => accounts.filter((a) => a.isActive && a.accountType === 'ASSET'),
@@ -385,6 +402,86 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
       }
       setCatModalOpen(false);
       await loadCategories();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openCapitalizeModal = async (asset: FixedAssetResponse) => {
+    if (!canManage || asset.status !== 'DRAFT') return;
+    setError(null);
+    setSuccessMsg(null);
+    setCapAsset(asset);
+    setCapOptions(null);
+    setCapSourceType('DIRECT_ACQUISITION');
+    setCapFundingAccountId('');
+    setCapSelectedTx('');
+    setCapDate(asset.capitalizationDate || asset.acquisitionDate || new Date().toISOString().slice(0, 10));
+    setCapAmount(String(asset.cost));
+    setCapRefNumber(`CAP-${asset.assetCode}`);
+    setCapDescription('');
+    setCapConfirmed(false);
+    setCapIdemKey(
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `cap-${asset.id}-${Date.now()}`
+    );
+
+    try {
+      const opts: FixedAssetCapitalizationOptionsResponse = await request(
+        'GET',
+        `/api/accounting/fixed-assets/assets/${asset.id}/capitalization-options?organizationId=${organizationId}`
+      );
+      setCapOptions(opts);
+      if (opts?.fundingAccounts?.length) {
+        setCapFundingAccountId(opts.fundingAccounts[0].id);
+      }
+      if (opts?.eligibleVouchers?.length) {
+        setCapSelectedTx(`VOUCHER:${opts.eligibleVouchers[0].id}`);
+      } else if (opts?.eligibleJournalEntries?.length) {
+        setCapSelectedTx(`JE:${opts.eligibleJournalEntries[0].id}`);
+      }
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  };
+
+  const handleConfirmCapitalize = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage || !capAsset || !capConfirmed || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    const payload: FixedAssetCapitalizeRequest = {
+      sourceType: capSourceType,
+      capitalizationDate: capDate,
+      capitalizationAmount: Number(capAmount),
+      referenceNumber: capRefNumber.trim() || undefined,
+      description: capDescription.trim() || undefined,
+      idempotencyKey: capIdemKey,
+    };
+
+    if (capSourceType === 'DIRECT_ACQUISITION') {
+      payload.fundingAccountId = capFundingAccountId;
+    } else if (capSelectedTx.startsWith('VOUCHER:')) {
+      payload.voucherId = capSelectedTx.slice('VOUCHER:'.length);
+    } else if (capSelectedTx.startsWith('JE:')) {
+      payload.journalEntryId = capSelectedTx.slice('JE:'.length);
+    }
+
+    try {
+      const res: FixedAssetCapitalizationResponse = await request(
+        'POST',
+        `/api/accounting/fixed-assets/assets/${capAsset.id}/capitalize?organizationId=${organizationId}`,
+        payload
+      );
+      const journalRef = res.journalEntryNumber || res.journalEntryId;
+      setSuccessMsg(t('accounting.fixedAssets.messages.capitalized', { journalRef }));
+      setCapAsset(null);
+      await loadAssets();
     } catch (err: unknown) {
       setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
     } finally {
@@ -671,15 +768,28 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                               {t('accounting.fixedAssets.actions.view')}
                             </button>
                             {canManage && (
-                              <button
-                                type="button"
-                                className="btn-secondary"
-                                disabled={!isDraft}
-                                title={!isDraft ? t('accounting.fixedAssets.draftOnlyNotice') : undefined}
-                                onClick={() => openEditAssetModal(asset)}
-                              >
-                                {t('accounting.fixedAssets.actions.edit')}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  style={{ marginRight: isDraft ? '6px' : undefined }}
+                                  disabled={!isDraft}
+                                  title={!isDraft ? t('accounting.fixedAssets.draftOnlyNotice') : undefined}
+                                  onClick={() => openEditAssetModal(asset)}
+                                >
+                                  {t('accounting.fixedAssets.actions.edit')}
+                                </button>
+                                {isDraft && (
+                                  <button
+                                    type="button"
+                                    className="btn-primary"
+                                    style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                                    onClick={() => openCapitalizeModal(asset)}
+                                  >
+                                    {t('accounting.fixedAssets.actions.capitalize')}
+                                  </button>
+                                )}
+                              </>
                             )}
                           </td>
                         </tr>
@@ -1127,6 +1237,160 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   disabled={saving}
                 >
                   {saving ? t('accounting.fixedAssets.actions.saving') : t('accounting.fixedAssets.actions.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* CAPITALIZE ASSET MODAL */}
+      {capAsset && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t('accounting.fixedAssets.modal.capitalizeAsset')}>
+          <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+            <h3 style={{ marginTop: 0 }}>
+              {t('accounting.fixedAssets.modal.capitalizeAsset')} — {capAsset.assetCode}
+            </h3>
+            <form onSubmit={handleConfirmCapitalize} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.capitalization.sourceType')} *</span>
+                <select
+                  value={capSourceType}
+                  onChange={(e) => setCapSourceType(e.target.value as CapitalizationSource)}
+                >
+                  <option value="DIRECT_ACQUISITION">
+                    {t('accounting.fixedAssets.capitalization.directAcquisition')}
+                  </option>
+                  <option value="EXISTING_TRANSACTION">
+                    {t('accounting.fixedAssets.capitalization.existingTransaction')}
+                  </option>
+                </select>
+              </label>
+
+              {capSourceType === 'DIRECT_ACQUISITION' ? (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.capitalization.fundingAccount')} *</span>
+                  <select
+                    required
+                    value={capFundingAccountId}
+                    onChange={(e) => setCapFundingAccountId(e.target.value)}
+                  >
+                    <option value="">{t('accounting.fixedAssets.capitalization.selectFundingAccount')}</option>
+                    {(capOptions?.fundingAccounts || []).map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.accountCode} — {acc.accountName} ({acc.accountType})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.capitalization.existingTx')} *</span>
+                  {(capOptions?.eligibleVouchers?.length || 0) === 0 &&
+                  (capOptions?.eligibleJournalEntries?.length || 0) === 0 ? (
+                    <div style={{ padding: '8px 10px', backgroundColor: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '6px', fontSize: '0.85rem', color: '#6b7280' }}>
+                      {t('accounting.fixedAssets.capitalization.noEligibleTx')}
+                    </div>
+                  ) : (
+                    <select
+                      required
+                      value={capSelectedTx}
+                      onChange={(e) => setCapSelectedTx(e.target.value)}
+                    >
+                      <option value="">{t('accounting.fixedAssets.capitalization.selectExistingTx')}</option>
+                      {(capOptions?.eligibleVouchers || []).map((v) => (
+                        <option key={`VOUCHER:${v.id}`} value={`VOUCHER:${v.id}`}>
+                          Voucher {v.number} ({v.date}) — {formatCurrency(v.amount, currencySymbol)}
+                        </option>
+                      ))}
+                      {(capOptions?.eligibleJournalEntries || []).map((je) => (
+                        <option key={`JE:${je.id}`} value={`JE:${je.id}`}>
+                          Journal {je.number} ({je.date}) — {formatCurrency(je.amount, currencySymbol)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.fields.capitalizationDate')} *</span>
+                  <input required type="date" value={capDate} onChange={(e) => setCapDate(e.target.value)} />
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.capitalization.amount')} *</span>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={capAmount}
+                    onChange={(e) => setCapAmount(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              {capSourceType === 'DIRECT_ACQUISITION' && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.capitalization.reference')}</span>
+                  <input type="text" value={capRefNumber} onChange={(e) => setCapRefNumber(e.target.value)} />
+                </label>
+              )}
+
+              {/* Accounting Impact Preview */}
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#fff7ed',
+                  border: '1px solid #fdba74',
+                  fontSize: '0.85rem',
+                  color: '#9a3412',
+                }}
+              >
+                <strong>{t('accounting.fixedAssets.capitalization.previewTitle')}:</strong>{' '}
+                {capSourceType === 'DIRECT_ACQUISITION'
+                  ? t('accounting.fixedAssets.capitalization.previewDirect', {
+                      assetAccount: capOptions
+                        ? `${capOptions.assetAccountCode} — ${capOptions.assetAccountName}`
+                        : capAsset.categoryName || '',
+                      fundingAccount:
+                        capOptions?.fundingAccounts.find((a) => a.id === capFundingAccountId)?.accountName || '—',
+                      amount: formatCurrency(Number(capAmount || 0), currencySymbol),
+                    })
+                  : t('accounting.fixedAssets.capitalization.previewExisting', {
+                      txRef: capSelectedTx || '—',
+                      amount: formatCurrency(Number(capAmount || 0), currencySymbol),
+                    })}
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem' }}>
+                <input
+                  type="checkbox"
+                  checked={capConfirmed}
+                  onChange={(e) => setCapConfirmed(e.target.checked)}
+                />
+                <span>{t('accounting.fixedAssets.capitalization.confirmCheckbox')}</span>
+              </label>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                <button type="button" className="btn-secondary" onClick={() => setCapAsset(null)}>
+                  {t('accounting.fixedAssets.actions.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                  disabled={
+                    saving ||
+                    !capConfirmed ||
+                    (capSourceType === 'DIRECT_ACQUISITION' ? !capFundingAccountId : !capSelectedTx)
+                  }
+                >
+                  {saving
+                    ? t('accounting.fixedAssets.actions.saving')
+                    : t('accounting.fixedAssets.actions.confirmCapitalize')}
                 </button>
               </div>
             </form>

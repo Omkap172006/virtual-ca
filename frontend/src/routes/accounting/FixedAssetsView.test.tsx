@@ -341,11 +341,108 @@ describe('FixedAssetsView', () => {
     const { unmount } = renderView(true);
     expect(await screen.findByText('स्थायी संपत्तियां और श्रेणियां')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ नई संपत्ति' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पूंजीकृत करें' })).toBeInTheDocument();
     unmount();
 
     await i18n.changeLanguage('mr');
     renderView(true);
     expect(await screen.findByText('स्थिर मालमत्ता आणि वर्गवारी')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ नवीन मालमत्ता' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'भांडवलीकरण करा' })).toBeInTheDocument();
+  });
+
+  it('supports direct acquisition and existing transaction capitalization with preview, confirmation, and error handling', async () => {
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'GET' && url.includes('/capitalization-options')) {
+        return Promise.resolve({
+          assetId: 'asset-1',
+          assetCode: 'FA-001',
+          assetName: 'MacBook Pro',
+          assetCost: 120000,
+          assetAccountId: 'coa-asset-1',
+          assetAccountCode: '1510',
+          assetAccountName: 'IT Hardware',
+          eligibleVouchers: [
+            {
+              id: 'v-1',
+              number: 'PUR-001',
+              date: '2026-04-02',
+              amount: 120000,
+              journalEntryId: 'je-1',
+            },
+          ],
+          eligibleJournalEntries: [],
+          fundingAccounts: [
+            {
+              id: 'coa-bank-1',
+              accountCode: '1020',
+              accountName: 'HDFC Bank',
+              accountType: 'ASSET',
+              accountSubtype: 'BANK',
+            },
+          ],
+        });
+      }
+      if (method === 'POST' && url.includes('/capitalize')) {
+        return Promise.resolve({
+          assetId: 'asset-1',
+          status: 'ACTIVE',
+          journalEntryId: 'je-100',
+          journalEntryNumber: 'JE-2026-001',
+        });
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [draftAsset],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderView(true);
+    await screen.findByText('FA-001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Capitalize' }));
+    expect(await screen.findByText(/Accounting Impact Preview/)).toBeInTheDocument();
+    expect(screen.getByText(/Debit 1510 — IT Hardware and Credit HDFC Bank/)).toBeInTheDocument();
+
+    // Confirm button disabled until checkbox checked
+    const confirmBtn = screen.getByRole('button', { name: 'Confirm & Capitalize' });
+    expect(confirmBtn).toBeDisabled();
+
+    // Switch to existing transaction preview
+    fireEvent.change(screen.getByLabelText(/Acquisition Source/), {
+      target: { value: 'EXISTING_TRANSACTION' },
+    });
+    expect(screen.getByText(/No duplicate journal entry will be created/)).toBeInTheDocument();
+
+    // Switch back to direct acquisition, confirm, and submit
+    fireEvent.change(screen.getByLabelText(/Acquisition Source/), {
+      target: { value: 'DIRECT_ACQUISITION' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(confirmBtn).toBeEnabled();
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/assets/asset-1/capitalize?organizationId=org-1',
+        expect.objectContaining({
+          sourceType: 'DIRECT_ACQUISITION',
+          fundingAccountId: 'coa-bank-1',
+          capitalizationAmount: 120000,
+        })
+      );
+      expect(screen.getByText(/JE-2026-001/)).toBeInTheDocument();
+    });
   });
 });

@@ -105,4 +105,34 @@ public class FixedAssetController {
         return ResponseEntity.ok(assetService.updateAsset(
                 orgId, id, request, principal.getId(), principal.getUsername()));
     }
+
+    @GetMapping("/assets/{id}/capitalization-options")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<FixedAssetCapitalizationOptionsResponse> getCapitalizationOptions(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(assetService.getCapitalizationOptions(orgId, id));
+    }
+
+    @GetMapping("/assets/{id}/capitalization")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<FixedAssetCapitalizationResponse> getCapitalization(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(assetService.getCapitalization(orgId, id));
+    }
+
+    @PostMapping("/assets/{id}/capitalize")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetCapitalizationResponse> capitalizeAsset(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetCapitalizeRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(assetService.capitalizeAsset(
+                orgId, id, request, principal.getId(), principal.getUsername()));
+    }
 }

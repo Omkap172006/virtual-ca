@@ -5,6 +5,7 @@ import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
 import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
+import com.virtualca.repository.accounting.FixedAssetRepository;
 import com.virtualca.repository.accounting.JournalEntryLineRepository;
 import com.virtualca.repository.accounting.JournalEntryRepository;
 import com.virtualca.repository.accounting.JournalSequenceRepository;
@@ -32,6 +33,9 @@ public class DoubleEntryAccountingEngine {
 
     @Autowired(required = false)
     private BankTransactionMatchRepository bankTransactionMatchRepository;
+
+    @Autowired(required = false)
+    private FixedAssetRepository fixedAssetRepository;
 
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
@@ -324,6 +328,12 @@ public class DoubleEntryAccountingEngine {
                         organizationId, original.getId(), BankMatchStatus.ACTIVE)) {
             throw new IllegalStateException(
                     "Cannot reverse journal entry while active bank statement matches exist; unmatch the bank transactions first");
+        }
+        if (fixedAssetRepository != null
+                && fixedAssetRepository.existsByOrganizationIdAndCapitalizationJournalEntryIdAndStatusNot(
+                        organizationId, original.getId(), FixedAssetStatus.DRAFT)) {
+            throw new IllegalStateException(
+                    "Cannot reverse journal entry linked to a capitalized fixed asset");
         }
 
         LocalDate reversalDate = LocalDate.now();

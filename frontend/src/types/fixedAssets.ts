@@ -1,4 +1,5 @@
 export type DepreciationMethod = 'SLM' | 'WDV';
+export type CapitalizationSource = 'EXISTING_TRANSACTION' | 'DIRECT_ACQUISITION';
 
 export type FixedAssetStatus =
   | 'DRAFT'
@@ -69,6 +70,8 @@ export interface FixedAssetResponse {
   netBookValue: number;
   status: FixedAssetStatus;
   capitalizationJournalEntryId?: string | null;
+  capitalizationSource?: CapitalizationSource | null;
+  capitalizationVoucherId?: string | null;
   version: number;
   createdAt?: string;
   updatedAt?: string;
@@ -98,4 +101,69 @@ export interface PaginatedFixedAssetResponse {
   totalElements: number;
   totalPages: number;
   last: boolean;
+}
+
+export interface EligibleTransactionOption {
+  id: string;
+  number: string;
+  date: string;
+  amount: number;
+  referenceNumber?: string | null;
+  description?: string | null;
+  journalEntryId: string;
+  supplierId?: string | null;
+}
+
+export interface FundingAccountOption {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  accountSubtype?: string | null;
+}
+
+export interface FixedAssetCapitalizationOptionsResponse {
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  assetCost: number;
+  assetAccountId: string;
+  assetAccountCode: string;
+  assetAccountName: string;
+  eligibleVouchers: EligibleTransactionOption[];
+  eligibleJournalEntries: EligibleTransactionOption[];
+  fundingAccounts: FundingAccountOption[];
+}
+
+export interface FixedAssetCapitalizeRequest {
+  sourceType: CapitalizationSource;
+  voucherId?: string | null;
+  journalEntryId?: string | null;
+  fundingAccountId?: string | null;
+  capitalizationDate: string;
+  capitalizationAmount: number;
+  referenceNumber?: string;
+  description?: string;
+  idempotencyKey?: string;
+}
+
+export interface FixedAssetCapitalizationResponse {
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  status: FixedAssetStatus;
+  sourceType: CapitalizationSource;
+  capitalizationDate: string;
+  capitalizationAmount: number;
+  assetAccountId: string;
+  assetAccountName?: string | null;
+  fundingAccountId?: string | null;
+  fundingAccountName?: string | null;
+  voucherId?: string | null;
+  voucherNumber?: string | null;
+  journalEntryId: string;
+  journalEntryNumber?: string | null;
+  idempotencyKey?: string | null;
+  capitalizedAt?: string | null;
+  idempotentReplay: boolean;
 }

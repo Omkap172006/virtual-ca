@@ -1,5 +1,6 @@
 package com.virtualca.dto.accounting.fixedassets;
 
+import com.virtualca.model.accounting.CapitalizationSource;
 import com.virtualca.model.accounting.DepreciationMethod;
 import com.virtualca.model.accounting.FixedAssetStatus;
 
@@ -31,6 +32,8 @@ public class FixedAssetResponse {
     private BigDecimal netBookValue;
     private FixedAssetStatus status;
     private UUID capitalizationJournalEntryId;
+    private CapitalizationSource capitalizationSource;
+    private UUID capitalizationVoucherId;
     private Long version;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -79,6 +82,10 @@ public class FixedAssetResponse {
     public void setStatus(FixedAssetStatus status) { this.status = status; }
     public UUID getCapitalizationJournalEntryId() { return capitalizationJournalEntryId; }
     public void setCapitalizationJournalEntryId(UUID capitalizationJournalEntryId) { this.capitalizationJournalEntryId = capitalizationJournalEntryId; }
+    public CapitalizationSource getCapitalizationSource() { return capitalizationSource; }
+    public void setCapitalizationSource(CapitalizationSource capitalizationSource) { this.capitalizationSource = capitalizationSource; }
+    public UUID getCapitalizationVoucherId() { return capitalizationVoucherId; }
+    public void setCapitalizationVoucherId(UUID capitalizationVoucherId) { this.capitalizationVoucherId = capitalizationVoucherId; }
     public Long getVersion() { return version; }
     public void setVersion(Long version) { this.version = version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

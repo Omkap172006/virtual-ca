@@ -37,6 +37,9 @@ public class VoucherService {
     private BankTransactionMatchRepository bankTransactionMatchRepository;
 
     @Autowired(required = false)
+    private FixedAssetRepository fixedAssetRepository;
+
+    @Autowired(required = false)
     private BankAdjustmentRepository bankAdjustmentRepository;
 
     public VoucherService(AccountingVoucherRepository voucherRepository,
@@ -398,6 +401,15 @@ public class VoucherService {
                         organizationId, original.getJournalEntryId(), BankMatchStatus.ACTIVE)) {
             throw new IllegalStateException(
                     "Cannot reverse voucher while active bank statement matches exist; unmatch the bank transactions first");
+        }
+        if (fixedAssetRepository != null
+                && (fixedAssetRepository.existsByOrganizationIdAndCapitalizationVoucherIdAndStatusNot(
+                        organizationId, original.getId(), FixedAssetStatus.DRAFT)
+                || (original.getJournalEntryId() != null
+                        && fixedAssetRepository.existsByOrganizationIdAndCapitalizationJournalEntryIdAndStatusNot(
+                                organizationId, original.getJournalEntryId(), FixedAssetStatus.DRAFT)))) {
+            throw new IllegalStateException(
+                    "Cannot reverse voucher linked to a capitalized fixed asset");
         }
         if (original.getJournalEntryId() == null) {
             throw new IllegalStateException("Original voucher has no linked journal entry to reverse");

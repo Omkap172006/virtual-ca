@@ -70,6 +70,28 @@ public class FixedAsset {
     @Column(name = "capitalization_journal_entry_id")
     private UUID capitalizationJournalEntryId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "capitalization_source", length = 30)
+    private CapitalizationSource capitalizationSource;
+
+    @Column(name = "capitalization_voucher_id")
+    private UUID capitalizationVoucherId;
+
+    @Column(name = "capitalization_funding_account_id")
+    private UUID capitalizationFundingAccountId;
+
+    @Column(name = "capitalization_amount", precision = 19, scale = 4)
+    private BigDecimal capitalizationAmount;
+
+    @Column(name = "capitalization_idempotency_key", length = 120)
+    private String capitalizationIdempotencyKey;
+
+    @Column(name = "capitalized_by")
+    private UUID capitalizedBy;
+
+    @Column(name = "capitalized_at")
+    private OffsetDateTime capitalizedAt;
+
     @Column(name = "created_by")
     private UUID createdBy;
 
@@ -121,6 +143,20 @@ public class FixedAsset {
     public void setStatus(FixedAssetStatus status) { this.status = status; }
     public UUID getCapitalizationJournalEntryId() { return capitalizationJournalEntryId; }
     public void setCapitalizationJournalEntryId(UUID capitalizationJournalEntryId) { this.capitalizationJournalEntryId = capitalizationJournalEntryId; }
+    public CapitalizationSource getCapitalizationSource() { return capitalizationSource; }
+    public void setCapitalizationSource(CapitalizationSource capitalizationSource) { this.capitalizationSource = capitalizationSource; }
+    public UUID getCapitalizationVoucherId() { return capitalizationVoucherId; }
+    public void setCapitalizationVoucherId(UUID capitalizationVoucherId) { this.capitalizationVoucherId = capitalizationVoucherId; }
+    public UUID getCapitalizationFundingAccountId() { return capitalizationFundingAccountId; }
+    public void setCapitalizationFundingAccountId(UUID capitalizationFundingAccountId) { this.capitalizationFundingAccountId = capitalizationFundingAccountId; }
+    public BigDecimal getCapitalizationAmount() { return capitalizationAmount; }
+    public void setCapitalizationAmount(BigDecimal capitalizationAmount) { this.capitalizationAmount = capitalizationAmount; }
+    public String getCapitalizationIdempotencyKey() { return capitalizationIdempotencyKey; }
+    public void setCapitalizationIdempotencyKey(String capitalizationIdempotencyKey) { this.capitalizationIdempotencyKey = capitalizationIdempotencyKey; }
+    public UUID getCapitalizedBy() { return capitalizedBy; }
+    public void setCapitalizedBy(UUID capitalizedBy) { this.capitalizedBy = capitalizedBy; }
+    public OffsetDateTime getCapitalizedAt() { return capitalizedAt; }
+    public void setCapitalizedAt(OffsetDateTime capitalizedAt) { this.capitalizedAt = capitalizedAt; }
     public UUID getCreatedBy() { return createdBy; }
     public void setCreatedBy(UUID createdBy) { this.createdBy = createdBy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

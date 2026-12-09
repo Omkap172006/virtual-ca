@@ -1,6 +1,7 @@
 package com.virtualca.repository.accounting;
 
 import com.virtualca.model.accounting.FixedAsset;
+import com.virtualca.model.accounting.FixedAssetStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -29,4 +30,17 @@ public interface FixedAssetRepository
     boolean existsByOrganizationIdAndAssetCodeIgnoreCaseAndIdNot(UUID organizationId, String assetCode, UUID id);
 
     boolean existsByOrganizationIdAndCategoryId(UUID organizationId, UUID categoryId);
+
+    boolean existsByOrganizationIdAndCapitalizationJournalEntryId(UUID organizationId, UUID journalEntryId);
+
+    boolean existsByOrganizationIdAndCapitalizationVoucherId(UUID organizationId, UUID voucherId);
+
+    boolean existsByOrganizationIdAndCapitalizationJournalEntryIdAndStatusNot(
+            UUID organizationId, UUID journalEntryId, FixedAssetStatus status);
+
+    boolean existsByOrganizationIdAndCapitalizationVoucherIdAndStatusNot(
+            UUID organizationId, UUID voucherId, FixedAssetStatus status);
+
+    Optional<FixedAsset> findByOrganizationIdAndCapitalizationIdempotencyKey(
+            UUID organizationId, String idempotencyKey);
 }
