@@ -683,4 +683,115 @@ describe('FixedAssetsView', () => {
       );
     });
   });
+
+  it('supports asset disposal preview, confirmation, disposals register, and reversal', async () => {
+    const sampleDisposal = {
+      id: 'disp-1',
+      assetId: 'asset-2',
+      assetCode: 'FA-002',
+      assetName: 'Dell Server',
+      disposalType: 'SALE',
+      status: 'POSTED',
+      priorAssetStatus: 'ACTIVE',
+      disposalDate: '2026-05-15',
+      assetCost: 120000,
+      accumulatedDepreciation: 0,
+      netBookValue: 120000,
+      proceedsAmount: 130000,
+      gainLossAmount: 10000,
+      journalEntryId: 'je-disp-1',
+      journalEntryNumber: 'JE-DISP-001',
+      reason: 'Sold to buyer',
+    };
+
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'POST' && url.includes('/disposal/preview')) {
+        return Promise.resolve({
+          assetId: 'asset-2',
+          assetCode: 'FA-002',
+          assetName: 'Dell Server',
+          disposalType: 'SALE',
+          disposalDate: '2026-05-15',
+          assetCost: 120000,
+          accumulatedDepreciation: 0,
+          netBookValue: 120000,
+          proceedsAmount: 130000,
+          gainLossAmount: 10000,
+          gainLossAccountId: 'coa-disp-1',
+          gainLossAccountName: '5590 — Disposal Gain/Loss',
+          journalLines: [
+            { accountId: 'coa-asset-1', accountName: '1510 — IT Hardware', debitAmount: 130000, creditAmount: 0, description: 'Proceeds' },
+            { accountId: 'coa-asset-1', accountName: '1510 — IT Hardware', debitAmount: 0, creditAmount: 120000, description: 'Cost' },
+          ],
+        });
+      }
+      if (method === 'POST' && url.includes('/dispose')) {
+        return Promise.resolve(sampleDisposal);
+      }
+      if (method === 'GET' && url.includes('/disposals')) {
+        return Promise.resolve({
+          content: [sampleDisposal],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      if (method === 'POST' && url.includes('/reverse')) {
+        return Promise.resolve({ ...sampleDisposal, status: 'REVERSED' });
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [activeAsset],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderView(true);
+    await screen.findByText('FA-002');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dispose / Sell / Write Off' }));
+    fireEvent.change(screen.getByLabelText(/Disposal Reason/), { target: { value: 'Sold to buyer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Disposal' }));
+
+    expect(await screen.findByText(/Disposal Accounting Preview/)).toBeInTheDocument();
+    const confirmDispBtn = screen.getByRole('button', { name: 'Confirm & Post Disposal' });
+    expect(confirmDispBtn).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I confirm the disposal date/));
+    fireEvent.click(confirmDispBtn);
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/assets/asset-2/dispose?organizationId=org-1',
+        expect.objectContaining({ disposalType: 'SALE', reason: 'Sold to buyer' })
+      );
+      expect(screen.getByText(/JE-DISP-001/)).toBeInTheDocument();
+    });
+
+    // Switch to Disposals tab and reverse
+    fireEvent.click(screen.getByRole('button', { name: 'Disposals & Write-offs' }));
+    expect(await screen.findByText('JE-DISP-001')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
+    fireEvent.change(screen.getByLabelText('Reversal Reason'), { target: { value: 'Buyer backed out' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Reversal' }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/disposals/disp-1/reverse?organizationId=org-1',
+        { reason: 'Buyer backed out' }
+      );
+    });
+  });
 });

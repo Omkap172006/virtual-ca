@@ -11,14 +11,19 @@ import {
   DepreciationScheduleGenerateRequest,
   DepreciationScheduleLineResponse,
   DepreciationScheduleSummaryResponse,
+  DisposalType,
   FixedAssetCapitalizationOptionsResponse,
   FixedAssetCapitalizationResponse,
   FixedAssetCapitalizeRequest,
   FixedAssetCategoryRequest,
   FixedAssetCategoryResponse,
+  FixedAssetDisposalPreviewResponse,
+  FixedAssetDisposalRequest,
+  FixedAssetDisposalResponse,
   FixedAssetRequest,
   FixedAssetResponse,
   FixedAssetStatus,
+  PaginatedDisposalResponse,
   PaginatedFixedAssetResponse,
 } from '../../types/fixedAssets';
 
@@ -72,7 +77,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const { t } = useTranslation();
   const { request } = useApi();
 
-  const [subTab, setSubTab] = useState<'register' | 'categories'>('register');
+  const [subTab, setSubTab] = useState<'register' | 'categories' | 'disposals'>('register');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +168,31 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [reversingLineId, setReversingLineId] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState('');
 
+  // Disposal & Write-off state
+  const [disposalsPage, setDisposalsPage] = useState<PaginatedDisposalResponse>({
+    content: [],
+    page: 0,
+    size: 10,
+    totalElements: 0,
+    totalPages: 0,
+    last: true,
+  });
+  const [disposalFilterType, setDisposalFilterType] = useState<string>('');
+  const [disposalPageNum, setDisposalPageNum] = useState(0);
+  const [disposingAsset, setDisposingAsset] = useState<FixedAssetResponse | null>(null);
+  const [disposalType, setDisposalType] = useState<DisposalType>('SALE');
+  const [disposalDate, setDisposalDate] = useState('');
+  const [disposalProceeds, setDisposalProceeds] = useState('0');
+  const [disposalProceedsAccountId, setDisposalProceedsAccountId] = useState('');
+  const [disposalGainLossAccountId, setDisposalGainLossAccountId] = useState('');
+  const [disposalReason, setDisposalReason] = useState('');
+  const [disposalNotes, setDisposalNotes] = useState('');
+  const [disposalPreview, setDisposalPreview] = useState<FixedAssetDisposalPreviewResponse | null>(null);
+  const [disposalConfirmed, setDisposalConfirmed] = useState(false);
+  const [disposalIdemKey, setDisposalIdemKey] = useState('');
+  const [reversingDisposalId, setReversingDisposalId] = useState<string | null>(null);
+  const [reverseDisposalReason, setReverseDisposalReason] = useState('');
+
   const assetAccounts = useMemo(
     () => accounts.filter((a) => a.isActive && a.accountType === 'ASSET'),
     [accounts]
@@ -237,6 +267,32 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   useEffect(() => {
     loadAssets();
   }, [loadAssets]);
+
+  const loadDisposals = useCallback(async () => {
+    if (!organizationId) return;
+    try {
+      const params = new URLSearchParams({
+        organizationId,
+        page: String(disposalPageNum),
+        size: '10',
+      });
+      if (disposalFilterType) params.set('disposalType', disposalFilterType);
+      const res = await request('GET', `/api/accounting/fixed-assets/disposals?${params.toString()}`);
+      if (res && Array.isArray(res.content)) {
+        setDisposalsPage(res);
+      } else {
+        setDisposalsPage({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, last: true });
+      }
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  }, [organizationId, disposalPageNum, disposalFilterType, request, formatApiError]);
+
+  useEffect(() => {
+    if (subTab === 'disposals') {
+      loadDisposals();
+    }
+  }, [subTab, loadDisposals]);
 
   const handleOpenAssetDetail = async (id: string) => {
     setError(null);
@@ -676,6 +732,112 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
       setSaving(false);
     }
   };
+  const openDisposalModal = (asset: FixedAssetResponse) => {
+    if (!canManage || (asset.status !== 'ACTIVE' && asset.status !== 'FULLY_DEPRECIATED')) return;
+    setError(null);
+    setSuccessMsg(null);
+    setDisposingAsset(asset);
+    setDisposalType('SALE');
+    setDisposalDate(new Date().toISOString().slice(0, 10));
+    setDisposalProceeds('0');
+    setDisposalProceedsAccountId(assetAccounts[0]?.id || '');
+    setDisposalGainLossAccountId('');
+    setDisposalReason('');
+    setDisposalNotes('');
+    setDisposalPreview(null);
+    setDisposalConfirmed(false);
+    setDisposalIdemKey(
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `disp-${asset.id}-${Date.now()}`
+    );
+  };
+
+  const handlePreviewDisposal = async () => {
+    if (!canManage || !disposingAsset || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    setDisposalConfirmed(false);
+    const payload: FixedAssetDisposalRequest = {
+      disposalType,
+      disposalDate,
+      proceedsAmount: disposalType === 'SALE' ? Number(disposalProceeds || 0) : 0,
+      proceedsAccountId: disposalType === 'SALE' && Number(disposalProceeds || 0) > 0 ? disposalProceedsAccountId : null,
+      gainLossAccountId: disposalGainLossAccountId || null,
+      reason: disposalReason.trim(),
+      notes: disposalNotes.trim() || undefined,
+    };
+    try {
+      const preview: FixedAssetDisposalPreviewResponse = await request(
+        'POST',
+        `/api/accounting/fixed-assets/assets/${disposingAsset.id}/disposal/preview?organizationId=${organizationId}`,
+        payload
+      );
+      setDisposalPreview(preview);
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDisposal = async () => {
+    if (!canManage || !disposingAsset || !disposalPreview || !disposalConfirmed || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    const payload: FixedAssetDisposalRequest = {
+      disposalType,
+      disposalDate,
+      proceedsAmount: disposalType === 'SALE' ? Number(disposalProceeds || 0) : 0,
+      proceedsAccountId: disposalType === 'SALE' && Number(disposalProceeds || 0) > 0 ? disposalProceedsAccountId : null,
+      gainLossAccountId: disposalGainLossAccountId || null,
+      reason: disposalReason.trim(),
+      notes: disposalNotes.trim() || undefined,
+      idempotencyKey: disposalIdemKey,
+    };
+    try {
+      const res: FixedAssetDisposalResponse = await request(
+        'POST',
+        `/api/accounting/fixed-assets/assets/${disposingAsset.id}/dispose?organizationId=${organizationId}`,
+        payload
+      );
+      const journalRef = res.journalEntryNumber || res.journalEntryId;
+      setSuccessMsg(t('accounting.fixedAssets.disposal.postedMsg', { journalRef }));
+      setDisposingAsset(null);
+      await loadAssets();
+      if (subTab === 'disposals') await loadDisposals();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmReverseDisposal = async () => {
+    if (!canManage || !reversingDisposalId || !reverseDisposalReason.trim() || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await request(
+        'POST',
+        `/api/accounting/fixed-assets/disposals/${reversingDisposalId}/reverse?organizationId=${organizationId}`,
+        { reason: reverseDisposalReason.trim() }
+      );
+      setSuccessMsg(t('accounting.fixedAssets.disposal.reversedMsg'));
+      setReversingDisposalId(null);
+      setReverseDisposalReason('');
+      await loadDisposals();
+      await loadAssets();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const totalCatPages = Math.max(1, Math.ceil(categories.length / catPageSize));
   const pagedCategories = categories.slice(catPage * catPageSize, (catPage + 1) * catPageSize);
 
@@ -799,6 +961,22 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           }}
         >
           {t('accounting.fixedAssets.tabs.categories')}
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${subTab === 'disposals' ? 'active' : ''}`}
+          style={
+            subTab === 'disposals'
+              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
+              : undefined
+          }
+          onClick={() => {
+            setSubTab('disposals');
+            setError(null);
+            setSuccessMsg(null);
+          }}
+        >
+          {t('accounting.fixedAssets.tabs.disposals')}
         </button>
       </div>
 
@@ -984,6 +1162,16 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                                     onClick={() => openCapitalizeModal(asset)}
                                   >
                                     {t('accounting.fixedAssets.actions.capitalize')}
+                                  </button>
+                                )}
+                                {(asset.status === 'ACTIVE' || asset.status === 'FULLY_DEPRECIATED') && (
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    style={{ marginLeft: '6px' }}
+                                    onClick={() => openDisposalModal(asset)}
+                                  >
+                                    {t('accounting.fixedAssets.actions.dispose')}
                                   </button>
                                 )}
                               </>
@@ -1874,6 +2062,278 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* DISPOSALS REGISTER SECTION */}
+      {subTab === 'disposals' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <select
+              aria-label={t('accounting.fixedAssets.disposal.type')}
+              value={disposalFilterType}
+              onChange={(e) => {
+                setDisposalFilterType(e.target.value);
+                setDisposalPageNum(0);
+              }}
+              style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+            >
+              <option value="">{t('accounting.fixedAssets.disposal.allTypes')}</option>
+              <option value="SALE">{t('accounting.fixedAssets.disposal.type.SALE')}</option>
+              <option value="WRITE_OFF">{t('accounting.fixedAssets.disposal.type.WRITE_OFF')}</option>
+            </select>
+          </div>
+
+          {disposalsPage.content.length === 0 ? (
+            <div style={{ padding: '24px', textAlign: 'center', color: '#6b7280', backgroundColor: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+              {t('accounting.fixedAssets.disposal.empty')}
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+              <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                    <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.fields.assetCode')}</th>
+                    <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.disposal.type')}</th>
+                    <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.disposal.date')}</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.disposal.nbv')}</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.disposal.proceeds')}</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.disposal.gainLoss')}</th>
+                    <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.posting.journalRef')}</th>
+                    <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.fields.status')}</th>
+                    {canManage && <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('members.actions')}</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {disposalsPage.content.map((d) => (
+                    <tr key={d.id} style={{ borderTop: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 600 }}>
+                        {d.assetCode} — {d.assetName}
+                      </td>
+                      <td style={{ padding: '8px 10px' }}>{t(`accounting.fixedAssets.disposal.type.${d.disposalType}`)}</td>
+                      <td style={{ padding: '8px 10px' }}>{d.disposalDate}</td>
+                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>{formatCurrency(d.netBookValue, currencySymbol)}</td>
+                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>{formatCurrency(d.proceedsAmount, currencySymbol)}</td>
+                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>{formatCurrency(d.gainLossAmount, currencySymbol)}</td>
+                      <td style={{ padding: '8px 10px' }}>{d.journalEntryNumber || d.journalEntryId}</td>
+                      <td style={{ padding: '8px 10px' }}>
+                        {t(`accounting.fixedAssets.schedule.status.${d.status}`)}
+                        {d.reversalReason && <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{d.reversalReason}</div>}
+                      </td>
+                      {canManage && (
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+                          {d.status === 'POSTED' && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                setReversingDisposalId(d.id);
+                                setReverseDisposalReason('');
+                              }}
+                            >
+                              {t('accounting.fixedAssets.posting.reverseBtn')}
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {reversingDisposalId && canManage && (
+            <div style={{ padding: '10px', borderRadius: '6px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                aria-label={t('accounting.fixedAssets.posting.reverseReason')}
+                placeholder={t('accounting.fixedAssets.posting.reverseReason')}
+                value={reverseDisposalReason}
+                onChange={(e) => setReverseDisposalReason(e.target.value)}
+                style={{ flex: '1 1 220px', padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                disabled={saving || !reverseDisposalReason.trim()}
+                onClick={handleConfirmReverseDisposal}
+              >
+                {t('accounting.fixedAssets.posting.confirmReverseBtn')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setReversingDisposalId(null)}>
+                {t('accounting.fixedAssets.actions.cancel')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ASSET DISPOSAL MODAL */}
+      {disposingAsset && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t('accounting.fixedAssets.disposal.modalTitle')}>
+          <div className="modal-content" style={{ maxWidth: '720px', width: '96%', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ marginTop: 0 }}>
+              {t('accounting.fixedAssets.disposal.modalTitle')} — {disposingAsset.assetCode}
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.disposal.type')} *</span>
+                <select
+                  value={disposalType}
+                  onChange={(e) => {
+                    setDisposalType(e.target.value as DisposalType);
+                    setDisposalPreview(null);
+                  }}
+                >
+                  <option value="SALE">{t('accounting.fixedAssets.disposal.type.SALE')}</option>
+                  <option value="WRITE_OFF">{t('accounting.fixedAssets.disposal.type.WRITE_OFF')}</option>
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.disposal.date')} *</span>
+                <input
+                  type="date"
+                  value={disposalDate}
+                  onChange={(e) => {
+                    setDisposalDate(e.target.value);
+                    setDisposalPreview(null);
+                  }}
+                />
+              </label>
+
+              {disposalType === 'SALE' && (
+                <>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span>{t('accounting.fixedAssets.disposal.proceeds')}</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={disposalProceeds}
+                      onChange={(e) => {
+                        setDisposalProceeds(e.target.value);
+                        setDisposalPreview(null);
+                      }}
+                    />
+                  </label>
+
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span>{t('accounting.fixedAssets.disposal.proceedsAccount')}</span>
+                    <select
+                      value={disposalProceedsAccountId}
+                      onChange={(e) => {
+                        setDisposalProceedsAccountId(e.target.value);
+                        setDisposalPreview(null);
+                      }}
+                    >
+                      <option value="">{t('accounting.fixedAssets.fields.selectAccount')}</option>
+                      {assetAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.accountCode} — {a.accountName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.disposal.gainLossAccount')}</span>
+                <select
+                  value={disposalGainLossAccountId}
+                  onChange={(e) => {
+                    setDisposalGainLossAccountId(e.target.value);
+                    setDisposalPreview(null);
+                  }}
+                >
+                  <option value="">{t('accounting.fixedAssets.disposal.categoryDefault')}</option>
+                  {disposalAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.accountCode} — {a.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.disposal.reason')} *</span>
+                <input
+                  type="text"
+                  value={disposalReason}
+                  onChange={(e) => setDisposalReason(e.target.value)}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.disposal.notes')}</span>
+                <textarea rows={2} value={disposalNotes} onChange={(e) => setDisposalNotes(e.target.value)} />
+              </label>
+            </div>
+
+            {disposalPreview && (
+              <div style={{ marginTop: '12px', padding: '10px', borderRadius: '8px', backgroundColor: '#fff7ed', border: '1px solid #fdba74', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <strong>{t('accounting.fixedAssets.disposal.previewTitle')}</strong>
+                <div>
+                  <strong>{t('accounting.fixedAssets.fields.cost')}:</strong> {formatCurrency(disposalPreview.assetCost, currencySymbol)} |{' '}
+                  <strong>{t('accounting.fixedAssets.fields.accumDepr')}:</strong> {formatCurrency(disposalPreview.accumulatedDepreciation, currencySymbol)} |{' '}
+                  <strong>{t('accounting.fixedAssets.disposal.nbv')}:</strong> {formatCurrency(disposalPreview.netBookValue, currencySymbol)} |{' '}
+                  <strong>{t('accounting.fixedAssets.disposal.proceeds')}:</strong> {formatCurrency(disposalPreview.proceedsAmount, currencySymbol)} |{' '}
+                  <strong>{t('accounting.fixedAssets.disposal.gainLoss')}:</strong> {formatCurrency(disposalPreview.gainLossAmount, currencySymbol)}
+                </div>
+                <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', backgroundColor: '#ffffff' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                      <th style={{ padding: '4px 8px' }}>Account</th>
+                      <th style={{ padding: '4px 8px', textAlign: 'right' }}>Debit</th>
+                      <th style={{ padding: '4px 8px', textAlign: 'right' }}>Credit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {disposalPreview.journalLines.map((jl, idx) => (
+                      <tr key={idx} style={{ borderTop: '1px solid #e5e7eb' }}>
+                        <td style={{ padding: '4px 8px' }}>{jl.accountName}</td>
+                        <td style={{ padding: '4px 8px', textAlign: 'right' }}>{formatCurrency(jl.debitAmount, currencySymbol)}</td>
+                        <td style={{ padding: '4px 8px', textAlign: 'right' }}>{formatCurrency(jl.creditAmount, currencySymbol)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input
+                    type="checkbox"
+                    checked={disposalConfirmed}
+                    onChange={(e) => setDisposalConfirmed(e.target.checked)}
+                  />
+                  <span>{t('accounting.fixedAssets.disposal.confirmCheckbox')}</span>
+                </label>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
+              <button type="button" className="btn-secondary" onClick={() => setDisposingAsset(null)}>
+                {t('accounting.fixedAssets.actions.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={saving || !disposalDate || !disposalReason.trim()}
+                onClick={handlePreviewDisposal}
+              >
+                {t('accounting.fixedAssets.disposal.previewBtn')}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                disabled={saving || !disposalPreview || !disposalConfirmed}
+                onClick={handleConfirmDisposal}
+              >
+                {t('accounting.fixedAssets.disposal.confirmBtn')}
+              </button>
+            </div>
           </div>
         </div>
       )}

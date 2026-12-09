@@ -2,17 +2,23 @@ package com.virtualca.controller;
 
 import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.accounting.fixedassets.*;
+import com.virtualca.model.accounting.DisposalStatus;
+import com.virtualca.model.accounting.DisposalType;
 import com.virtualca.model.accounting.FixedAssetStatus;
 import com.virtualca.security.UserPrincipal;
 import com.virtualca.service.accounting.FixedAssetCategoryService;
 import com.virtualca.service.accounting.FixedAssetDepreciationPostingService;
 import com.virtualca.service.accounting.FixedAssetDepreciationScheduleService;
+import com.virtualca.service.accounting.FixedAssetDisposalService;
 import com.virtualca.service.accounting.FixedAssetService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
 
 import java.util.List;
 import java.util.UUID;
@@ -25,16 +31,19 @@ public class FixedAssetController {
     private final FixedAssetService assetService;
     private final FixedAssetDepreciationScheduleService scheduleService;
     private final FixedAssetDepreciationPostingService postingService;
+    private final FixedAssetDisposalService disposalService;
 
     public FixedAssetController(
             FixedAssetCategoryService categoryService,
             FixedAssetService assetService,
             FixedAssetDepreciationScheduleService scheduleService,
-            FixedAssetDepreciationPostingService postingService) {
+            FixedAssetDepreciationPostingService postingService,
+            FixedAssetDisposalService disposalService) {
         this.categoryService = categoryService;
         this.assetService = assetService;
         this.scheduleService = scheduleService;
         this.postingService = postingService;
+        this.disposalService = disposalService;
     }
 
     @GetMapping("/categories")
@@ -216,6 +225,64 @@ public class FixedAssetController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(postingService.reverseDepreciationPosting(
                 orgId, scheduleLineId, request != null ? request.getReason() : null,
+                principal.getId(), principal.getUsername()));
+    }
+
+    @PostMapping("/assets/{id}/disposal/preview")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetDisposalPreviewResponse> previewDisposal(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetDisposalRequest request) {
+        return ResponseEntity.ok(disposalService.previewDisposal(orgId, id, request));
+    }
+
+    @PostMapping("/assets/{id}/dispose")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetDisposalResponse> disposeAsset(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetDisposalRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(disposalService.disposeAsset(
+                orgId, id, request, principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/assets/{id}/disposals")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<FixedAssetDisposalResponse>> getAssetDisposals(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(disposalService.getAssetDisposals(orgId, id));
+    }
+
+    @GetMapping("/disposals")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetDisposalResponse>> listDisposals(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "disposalType", required = false) DisposalType disposalType,
+            @RequestParam(value = "status", required = false) DisposalStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(disposalService.listDisposals(orgId, disposalType, status, fromDate, toDate, page, size));
+    }
+
+    @PostMapping("/disposals/{disposalId}/reverse")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetDisposalResponse> reverseDisposal(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("disposalId") UUID disposalId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody DepreciationReverseRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(disposalService.reverseDisposal(
+                orgId, disposalId, request != null ? request.getReason() : null,
                 principal.getId(), principal.getUsername()));
     }
 }

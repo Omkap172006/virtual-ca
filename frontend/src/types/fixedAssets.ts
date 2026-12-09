@@ -266,3 +266,84 @@ export interface DepreciationPostingResponse {
   reversedAt?: string | null;
   idempotentReplay: boolean;
 }
+
+export type DisposalType = 'SALE' | 'WRITE_OFF';
+export type DisposalStatus = 'POSTED' | 'REVERSED';
+
+export interface FixedAssetDisposalRequest {
+  disposalType: DisposalType;
+  disposalDate: string;
+  proceedsAmount?: number;
+  proceedsAccountId?: string | null;
+  gainLossAccountId?: string | null;
+  reason: string;
+  notes?: string;
+  idempotencyKey?: string;
+}
+
+export interface DisposalJournalLinePreview {
+  accountId: string;
+  accountName: string;
+  debitAmount: number;
+  creditAmount: number;
+  description: string;
+}
+
+export interface FixedAssetDisposalPreviewResponse {
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  disposalType: DisposalType;
+  disposalDate: string;
+  accountingPeriodId?: string | null;
+  accountingPeriodName?: string | null;
+  assetCost: number;
+  accumulatedDepreciation: number;
+  netBookValue: number;
+  proceedsAmount: number;
+  gainLossAmount: number;
+  proceedsAccountId?: string | null;
+  proceedsAccountName?: string | null;
+  gainLossAccountId: string;
+  gainLossAccountName: string;
+  journalLines: DisposalJournalLinePreview[];
+}
+
+export interface FixedAssetDisposalResponse {
+  id: string;
+  assetId: string;
+  assetCode?: string | null;
+  assetName?: string | null;
+  disposalType: DisposalType;
+  status: DisposalStatus;
+  priorAssetStatus: FixedAssetStatus;
+  disposalDate: string;
+  accountingPeriodId?: string | null;
+  assetCost: number;
+  accumulatedDepreciation: number;
+  netBookValue: number;
+  proceedsAmount: number;
+  gainLossAmount: number;
+  proceedsAccountId?: string | null;
+  proceedsAccountName?: string | null;
+  gainLossAccountId: string;
+  gainLossAccountName?: string | null;
+  journalEntryId: string;
+  journalEntryNumber?: string | null;
+  reversalJournalEntryId?: string | null;
+  reason: string;
+  notes?: string | null;
+  createdAt?: string;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  idempotentReplay: boolean;
+}
+
+export interface PaginatedDisposalResponse {
+  content: FixedAssetDisposalResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
