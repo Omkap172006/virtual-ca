@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,9 @@ public interface BankStatementTransactionRepository
         extends JpaRepository<BankStatementTransaction, UUID>, JpaSpecificationExecutor<BankStatementTransaction> {
 
     Optional<BankStatementTransaction> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
+    List<BankStatementTransaction> findByOrganizationIdAndBankAccountIdAndTransactionDateLessThanEqualOrderByTransactionDateAscRowNumberAsc(
+            UUID organizationId, UUID bankAccountId, LocalDate asOfDate);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM BankStatementTransaction t WHERE t.id = :id AND t.organizationId = :orgId")

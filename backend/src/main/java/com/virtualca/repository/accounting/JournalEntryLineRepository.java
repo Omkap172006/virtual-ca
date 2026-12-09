@@ -34,6 +34,25 @@ public interface JournalEntryLineRepository
             @Param("orgId") UUID orgId,
             @Param("accountId") UUID accountId);
 
+    @Query("SELECT l FROM JournalEntryLine l JOIN FETCH l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId " +
+           "AND j.status = 'POSTED' AND j.reversalOfEntryId IS NULL AND j.reversedByEntryId IS NULL " +
+           "AND j.entryDate <= :asOfDate " +
+           "ORDER BY j.entryDate ASC, j.createdAt ASC, l.lineNumber ASC")
+    List<JournalEntryLine> findEligiblePostedBankLinesUpTo(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId,
+            @Param("asOfDate") LocalDate asOfDate);
+
+    @Query("SELECT COALESCE(SUM(l.debitAmount - l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId " +
+           "AND j.status IN ('POSTED', 'REVERSED') AND j.entryDate <= :asOfDate")
+    java.math.BigDecimal sumPostedNetBalanceForAccountUpTo(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId,
+            @Param("asOfDate") LocalDate asOfDate);
+
     @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +
            "AND j.entryDate BETWEEN :startDate AND :endDate " +

@@ -164,3 +164,53 @@ export interface BankMatchingSummaryResponse {
   matchedBookAmount: number;
   unmatchedBookAmount: number;
 }
+
+export type BankReconciliationStatus = 'DRAFT' | 'FINALIZED';
+export type BankReconciliationItemClassification =
+  | 'MATCHED'
+  | 'DEPOSIT_IN_TRANSIT'
+  | 'OUTSTANDING_PAYMENT'
+  | 'UNRECORDED_STATEMENT_CREDIT'
+  | 'UNRECORDED_STATEMENT_DEBIT';
+
+export interface BankReconciliationItemResponse {
+  id?: string | null;
+  classification: BankReconciliationItemClassification;
+  bankStatementTransactionId?: string | null;
+  journalEntryId?: string | null;
+  journalEntryLineId?: string | null;
+  itemDate: string;
+  direction: BankTransactionDirection;
+  originalAmount: number;
+  reconciledAmount: number;
+  referenceNumber?: string | null;
+  description?: string | null;
+}
+
+export interface BankReconciliationResponse {
+  id?: string | null;
+  bankAccountId: string;
+  bankName?: string | null;
+  accountNumberMasked?: string | null;
+  asOfDate: string;
+  statementOpeningBalance?: number | null;
+  statementClosingBalance: number;
+  statementBalanceSource?: string | null;
+  bookBalance: number;
+  depositsInTransit: number;
+  outstandingPayments: number;
+  unrecordedStatementCredits: number;
+  unrecordedStatementDebits: number;
+  adjustedStatementBalance: number;
+  adjustedBookBalance: number;
+  differenceAmount: number;
+  matchedAmountTotal: number;
+  status: BankReconciliationStatus;
+  notes?: string | null;
+  discrepancyReason?: string | null;
+  createdBy?: string | null;
+  createdAt?: string | null;
+  finalizedBy?: string | null;
+  finalizedAt?: string | null;
+  items: BankReconciliationItemResponse[];
+}

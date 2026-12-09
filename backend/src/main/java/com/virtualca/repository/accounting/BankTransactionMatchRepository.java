@@ -58,4 +58,7 @@ public interface BankTransactionMatchRepository extends JpaRepository<BankTransa
 
     boolean existsByOrganizationIdAndJournalEntryIdAndStatus(
             UUID organizationId, UUID journalEntryId, BankMatchStatus status);
+
+    List<BankTransactionMatch> findByOrganizationIdAndBankAccountIdAndStatus(
+            UUID organizationId, UUID bankAccountId, BankMatchStatus status);
 }

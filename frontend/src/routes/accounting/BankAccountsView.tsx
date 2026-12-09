@@ -5,6 +5,7 @@ import { ChartOfAccount } from '../../types/accounting';
 import { BankAccountResponse, BankAccountType } from '../../types/banking';
 import { BankStatementsView } from './BankStatementsView';
 import { BankMatchingView } from './BankMatchingView';
+import { BankReconciliationView } from './BankReconciliationView';
 
 interface BankAccountsViewProps {
   organizationId: string;
@@ -28,7 +29,7 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   const { request } = useApi();
 
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
-  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements' | 'matching'>('accounts');
+  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements' | 'matching' | 'reconciliation'>('accounts');
   const [activeOnly, setActiveOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -229,6 +230,21 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
         >
           {t('accounting.banking.matching.navTitle', 'Transaction Matching')}
         </button>
+        <button
+          type="button"
+          onClick={() => setBankingSubTab('reconciliation')}
+          style={{
+            padding: '0.45rem 0.9rem',
+            borderRadius: '8px',
+            border: '1px solid #FF6600',
+            background: bankingSubTab === 'reconciliation' ? '#FF6600' : '#FFFFFF',
+            color: bankingSubTab === 'reconciliation' ? '#FFFFFF' : '#FF6600',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('accounting.banking.brs.navTitle', 'Reconciliation (BRS)')}
+        </button>
       </div>
 
       {bankingSubTab === 'statements' ? (
@@ -240,6 +256,13 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
         />
       ) : bankingSubTab === 'matching' ? (
         <BankMatchingView
+          organizationId={organizationId}
+          currencySymbol={currencySymbol}
+          canManage={canManage}
+          bankAccounts={bankAccounts}
+        />
+      ) : bankingSubTab === 'reconciliation' ? (
+        <BankReconciliationView
           organizationId={organizationId}
           currencySymbol={currencySymbol}
           canManage={canManage}
