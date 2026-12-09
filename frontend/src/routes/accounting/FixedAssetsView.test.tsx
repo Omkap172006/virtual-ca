@@ -1,0 +1,351 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import i18n from '../../i18n';
+import { FixedAssetsView } from './FixedAssetsView';
+import { ChartOfAccount, Supplier } from '../../types/accounting';
+
+const mockRequest = vi.fn();
+
+vi.mock('../../hooks/useApi', () => ({
+  useApi: () => ({
+    request: mockRequest,
+  }),
+}));
+
+const sampleCoa: ChartOfAccount[] = [
+  {
+    id: 'coa-asset-1',
+    organizationId: 'org-1',
+    accountCode: '1510',
+    accountName: 'IT Hardware',
+    accountType: 'ASSET',
+    accountSubtype: 'FIXED_ASSET',
+    normalBalance: 'DEBIT',
+    openingBalance: 0,
+    currentBalance: 0,
+    isActive: true,
+    isSystemAccount: false,
+  },
+  {
+    id: 'coa-accum-1',
+    organizationId: 'org-1',
+    accountCode: '1590',
+    accountName: 'Accumulated Depr IT',
+    accountType: 'ASSET',
+    accountSubtype: 'CONTRA_ASSET',
+    normalBalance: 'CREDIT',
+    openingBalance: 0,
+    currentBalance: 0,
+    isActive: true,
+    isSystemAccount: false,
+  },
+  {
+    id: 'coa-exp-1',
+    organizationId: 'org-1',
+    accountCode: '5510',
+    accountName: 'Depreciation Expense',
+    accountType: 'EXPENSE',
+    accountSubtype: 'OPERATING_EXPENSE',
+    normalBalance: 'DEBIT',
+    openingBalance: 0,
+    currentBalance: 0,
+    isActive: true,
+    isSystemAccount: false,
+  },
+  {
+    id: 'coa-disp-1',
+    organizationId: 'org-1',
+    accountCode: '5590',
+    accountName: 'Disposal Gain/Loss',
+    accountType: 'EXPENSE',
+    accountSubtype: 'OTHER_EXPENSE',
+    normalBalance: 'DEBIT',
+    openingBalance: 0,
+    currentBalance: 0,
+    isActive: true,
+    isSystemAccount: false,
+  },
+];
+
+const sampleSuppliers: Supplier[] = [
+  {
+    id: 'sup-1',
+    organizationId: 'org-1',
+    supplierCode: 'SUP-01',
+    name: 'Dell India Pvt Ltd',
+    isActive: true,
+  },
+];
+
+const sampleCategories = [
+  {
+    id: 'cat-1',
+    organizationId: 'org-1',
+    code: 'IT-HW',
+    name: 'IT Hardware',
+    defaultMethod: 'SLM',
+    defaultUsefulLifeMonths: 36,
+    defaultResidualPercent: 5,
+    assetAccountId: 'coa-asset-1',
+    assetAccountName: 'IT Hardware',
+    accumDeprAccountId: 'coa-accum-1',
+    accumDeprAccountName: 'Accumulated Depr IT',
+    deprExpenseAccountId: 'coa-exp-1',
+    deprExpenseAccountName: 'Depreciation Expense',
+    disposalGainLossAccountId: 'coa-disp-1',
+    disposalGainLossAccountName: 'Disposal Gain/Loss',
+    active: true,
+    version: 0,
+  },
+];
+
+const draftAsset = {
+  id: 'asset-1',
+  organizationId: 'org-1',
+  categoryId: 'cat-1',
+  categoryCode: 'IT-HW',
+  categoryName: 'IT Hardware',
+  assetCode: 'FA-001',
+  name: 'MacBook Pro',
+  serialNumber: 'SN-MBP-1',
+  supplierId: 'sup-1',
+  supplierName: 'Dell India Pvt Ltd',
+  acquisitionDate: '2026-04-01',
+  capitalizationDate: '2026-04-05',
+  cost: 120000,
+  residualValue: 6000,
+  usefulLifeMonths: 36,
+  depreciationMethod: 'SLM',
+  accumulatedDepreciation: 0,
+  netBookValue: 120000,
+  status: 'DRAFT',
+  version: 0,
+};
+
+const activeAsset = {
+  ...draftAsset,
+  id: 'asset-2',
+  assetCode: 'FA-002',
+  name: 'Dell Server',
+  serialNumber: 'SN-SRV-2',
+  status: 'ACTIVE',
+  capitalizationJournalEntryId: 'je-99',
+};
+
+describe('FixedAssetsView', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await i18n.changeLanguage('en');
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets/asset-1')) {
+        return Promise.resolve(draftAsset);
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [draftAsset, activeAsset],
+          page: 0,
+          size: 10,
+          totalElements: 12,
+          totalPages: 2,
+          last: false,
+        });
+      }
+      return Promise.resolve({});
+    });
+  });
+
+  const renderView = (canManage = true) =>
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FixedAssetsView
+          organizationId="org-1"
+          currencySymbol="₹"
+          canManage={canManage}
+          accounts={sampleCoa}
+          suppliers={sampleSuppliers}
+        />
+      </I18nextProvider>
+    );
+
+  it('renders asset list with INR formatting, capitalization state, and non-DRAFT edit disabled', async () => {
+    renderView(true);
+
+    expect(await screen.findByText('FA-001')).toBeInTheDocument();
+    expect(screen.getByText('MacBook Pro')).toBeInTheDocument();
+    expect(screen.getAllByText('₹1,20,000.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Not Capitalized (Draft)')).toBeInTheDocument();
+    expect(screen.getByText('Capitalized')).toBeInTheDocument();
+
+    const editButtons = screen.getAllByRole('button', { name: 'Edit' });
+    expect(editButtons[0]).toBeEnabled(); // DRAFT asset
+    expect(editButtons[1]).toBeDisabled(); // ACTIVE asset
+  });
+
+  it('supports search, category/status filters, and pagination', async () => {
+    renderView(true);
+    await screen.findByText('FA-001');
+
+    fireEvent.change(screen.getByPlaceholderText('Search by code, name, or serial number…'), {
+      target: { value: 'MacBook' },
+    });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'cat-1' } });
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'DRAFT' } });
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'GET',
+        expect.stringContaining('search=MacBook')
+      );
+      expect(mockRequest).toHaveBeenCalledWith(
+        'GET',
+        expect.stringContaining('categoryId=cat-1')
+      );
+      expect(mockRequest).toHaveBeenCalledWith(
+        'GET',
+        expect.stringContaining('status=DRAFT')
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'GET',
+        expect.stringContaining('page=1')
+      );
+    });
+  });
+
+  it('allows OWNER/ADMIN to create and edit a DRAFT asset', async () => {
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [draftAsset],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      return Promise.resolve(draftAsset);
+    });
+
+    renderView(true);
+    await screen.findByText('FA-001');
+
+    // Create asset
+    fireEvent.click(screen.getByRole('button', { name: '+ New Asset' }));
+    fireEvent.change(screen.getByLabelText(/Asset Code/), { target: { value: 'FA-003' } });
+    fireEvent.change(screen.getByLabelText(/Asset Name/), { target: { value: 'Monitor' } });
+    fireEvent.change(screen.getByLabelText(/Acquisition Date/), { target: { value: '2026-04-12' } });
+    fireEvent.change(screen.getByLabelText(/Original Cost/), { target: { value: '25000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/assets?organizationId=org-1',
+        expect.objectContaining({
+          assetCode: 'FA-003',
+          name: 'Monitor',
+          cost: 25000,
+        })
+      );
+    });
+
+    // Edit DRAFT asset
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText(/Asset Name/), { target: { value: 'MacBook Pro M4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'PUT',
+        '/api/accounting/fixed-assets/assets/asset-1?organizationId=org-1',
+        expect.objectContaining({
+          name: 'MacBook Pro M4',
+          version: 0,
+        })
+      );
+    });
+  });
+
+  it('allows OWNER/ADMIN to create and update categories with GL account mappings', async () => {
+    renderView(true);
+    await screen.findByText('FA-001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Asset Categories' }));
+    expect(await screen.findByText('IT-HW')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New Category' }));
+    fireEvent.change(screen.getByLabelText(/Category Code/), { target: { value: 'FURN' } });
+    fireEvent.change(screen.getByLabelText(/Category Name/), { target: { value: 'Furniture' } });
+    fireEvent.change(screen.getByLabelText(/Fixed Asset GL Account/), { target: { value: 'coa-asset-1' } });
+    fireEvent.change(screen.getByLabelText(/Accumulated Depr. GL Account/), { target: { value: 'coa-accum-1' } });
+    fireEvent.change(screen.getByLabelText(/Depr. Expense GL Account/), { target: { value: 'coa-exp-1' } });
+    fireEvent.change(screen.getByLabelText(/Disposal Gain\/Loss GL Account/), { target: { value: 'coa-disp-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/categories?organizationId=org-1',
+        expect.objectContaining({
+          code: 'FURN',
+          name: 'Furniture',
+          assetAccountId: 'coa-asset-1',
+          accumDeprAccountId: 'coa-accum-1',
+        })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText(/Category Name/), { target: { value: 'IT Hardware Updated' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'PUT',
+        '/api/accounting/fixed-assets/categories/cat-1?organizationId=org-1',
+        expect.objectContaining({
+          name: 'IT Hardware Updated',
+          version: 0,
+        })
+      );
+    });
+  });
+
+  it('enforces MEMBER read-only UI and displays 403/API errors clearly', async () => {
+    renderView(false);
+    expect(await screen.findByText(/Read-only access/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ New Asset' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+
+    mockRequest.mockRejectedValueOnce(new Error('HTTP 403 Forbidden'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Access denied: OWNER or ADMIN role is required for this action.'
+    );
+  });
+
+  it('renders Hindi and Marathi translations', async () => {
+    await i18n.changeLanguage('hi');
+    const { unmount } = renderView(true);
+    expect(await screen.findByText('स्थायी संपत्तियां और श्रेणियां')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ नई संपत्ति' })).toBeInTheDocument();
+    unmount();
+
+    await i18n.changeLanguage('mr');
+    renderView(true);
+    expect(await screen.findByText('स्थिर मालमत्ता आणि वर्गवारी')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ नवीन मालमत्ता' })).toBeInTheDocument();
+  });
+});

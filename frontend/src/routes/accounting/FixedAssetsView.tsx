@@ -1,0 +1,1138 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../hooks/useApi';
+import { ChartOfAccount, Supplier } from '../../types/accounting';
+import {
+  DepreciationMethod,
+  FixedAssetCategoryRequest,
+  FixedAssetCategoryResponse,
+  FixedAssetRequest,
+  FixedAssetResponse,
+  FixedAssetStatus,
+  PaginatedFixedAssetResponse,
+} from '../../types/fixedAssets';
+
+interface FixedAssetsViewProps {
+  organizationId: string;
+  currencySymbol: string;
+  canManage: boolean;
+  accounts: ChartOfAccount[];
+  suppliers: Supplier[];
+}
+
+const ASSET_STATUSES: FixedAssetStatus[] = [
+  'DRAFT',
+  'ACTIVE',
+  'FULLY_DEPRECIATED',
+  'DISPOSED',
+  'WRITTEN_OFF',
+];
+
+const formatCurrency = (val: number | undefined | null, symbol = '₹') => {
+  const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0;
+  return `${symbol}${num.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+const getStatusBadgeStyle = (status: FixedAssetStatus): React.CSSProperties => {
+  switch (status) {
+    case 'ACTIVE':
+      return { backgroundColor: '#dcfce7', color: '#166534' };
+    case 'DRAFT':
+      return { backgroundColor: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74' };
+    case 'FULLY_DEPRECIATED':
+      return { backgroundColor: '#f3f4f6', color: '#374151' };
+    case 'DISPOSED':
+    case 'WRITTEN_OFF':
+      return { backgroundColor: '#fee2e2', color: '#991b1b' };
+    default:
+      return { backgroundColor: '#f3f4f6', color: '#374151' };
+  }
+};
+
+export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
+  organizationId,
+  currencySymbol,
+  canManage,
+  accounts,
+  suppliers,
+}) => {
+  const { t } = useTranslation();
+  const { request } = useApi();
+
+  const [subTab, setSubTab] = useState<'register' | 'categories'>('register');
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Categories state
+  const [categories, setCategories] = useState<FixedAssetCategoryResponse[]>([]);
+  const [activeCategoriesOnly, setActiveCategoriesOnly] = useState(false);
+  const [catPage, setCatPage] = useState(0);
+  const catPageSize = 10;
+
+  // Assets state
+  const [assetsPage, setAssetsPage] = useState<PaginatedFixedAssetResponse>({
+    content: [],
+    page: 0,
+    size: 10,
+    totalElements: 0,
+    totalPages: 0,
+    last: true,
+  });
+  const [searchInput, setSearchInput] = useState('');
+  const [filterCategoryId, setFilterCategoryId] = useState('');
+  const [filterStatus, setFilterStatus] = useState<string>('');
+  const [page, setPage] = useState(0);
+
+  // Asset Detail modal
+  const [detailAsset, setDetailAsset] = useState<FixedAssetResponse | null>(null);
+
+  // Asset Create/Edit modal
+  const [assetModalOpen, setAssetModalOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<FixedAssetResponse | null>(null);
+  const [assetCategoryId, setAssetCategoryId] = useState('');
+  const [assetCode, setAssetCode] = useState('');
+  const [assetName, setAssetName] = useState('');
+  const [assetDescription, setAssetDescription] = useState('');
+  const [assetSerialNumber, setAssetSerialNumber] = useState('');
+  const [assetSupplierId, setAssetSupplierId] = useState('');
+  const [acquisitionDate, setAcquisitionDate] = useState('');
+  const [capitalizationDate, setCapitalizationDate] = useState('');
+  const [assetCost, setAssetCost] = useState('');
+  const [residualValue, setResidualValue] = useState('');
+  const [usefulLifeMonths, setUsefulLifeMonths] = useState('');
+  const [depreciationMethod, setDepreciationMethod] = useState<DepreciationMethod>('SLM');
+  const [wdvAnnualRate, setWdvAnnualRate] = useState('');
+
+  // Category Create/Edit modal
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<FixedAssetCategoryResponse | null>(null);
+  const [catCode, setCatCode] = useState('');
+  const [catName, setCatName] = useState('');
+  const [catDescription, setCatDescription] = useState('');
+  const [catDefaultMethod, setCatDefaultMethod] = useState<DepreciationMethod>('SLM');
+  const [catDefaultLife, setCatDefaultLife] = useState('36');
+  const [catDefaultResidualPct, setCatDefaultResidualPct] = useState('5');
+  const [catAssetAccountId, setCatAssetAccountId] = useState('');
+  const [catAccumDeprAccountId, setCatAccumDeprAccountId] = useState('');
+  const [catDeprExpenseAccountId, setCatDeprExpenseAccountId] = useState('');
+  const [catDisposalAccountId, setCatDisposalAccountId] = useState('');
+  const [catIsActive, setCatIsActive] = useState(true);
+
+  const assetAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive && a.accountType === 'ASSET'),
+    [accounts]
+  );
+  const expenseAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive && a.accountType === 'EXPENSE'),
+    [accounts]
+  );
+  const disposalAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) => a.isActive && (a.accountType === 'EXPENSE' || a.accountType === 'REVENUE')
+      ),
+    [accounts]
+  );
+
+  const formatApiError = useCallback(
+    (err: unknown, fallbackKey: string) => {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('forbidden') || msg.includes('403') || msg.toLowerCase().includes('access denied')) {
+        return t('accounting.fixedAssets.messages.forbiddenError');
+      }
+      return msg || t(fallbackKey);
+    },
+    [t]
+  );
+
+  const loadCategories = useCallback(async () => {
+    if (!organizationId) return;
+    try {
+      const res = await request(
+        'GET',
+        `/api/accounting/fixed-assets/categories?organizationId=${organizationId}&activeOnly=${activeCategoriesOnly}`
+      );
+      setCategories(Array.isArray(res) ? res : []);
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  }, [organizationId, activeCategoriesOnly, request, formatApiError]);
+
+  const loadAssets = useCallback(async () => {
+    if (!organizationId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        organizationId,
+        page: String(page),
+        size: '10',
+      });
+      if (filterCategoryId) params.set('categoryId', filterCategoryId);
+      if (filterStatus) params.set('status', filterStatus);
+      if (searchInput.trim()) params.set('search', searchInput.trim());
+
+      const res = await request('GET', `/api/accounting/fixed-assets/assets?${params.toString()}`);
+      if (res && Array.isArray(res.content)) {
+        setAssetsPage(res);
+      } else {
+        setAssetsPage({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, last: true });
+      }
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    } finally {
+      setLoading(false);
+    }
+  }, [organizationId, page, filterCategoryId, filterStatus, searchInput, request, formatApiError]);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  useEffect(() => {
+    loadAssets();
+  }, [loadAssets]);
+
+  const handleOpenAssetDetail = async (id: string) => {
+    setError(null);
+    try {
+      const detail = await request(
+        'GET',
+        `/api/accounting/fixed-assets/assets/${id}?organizationId=${organizationId}`
+      );
+      setDetailAsset(detail);
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  };
+
+  const applyCategoryDefaultsToForm = (catId: string) => {
+    const cat = categories.find((c) => c.id === catId);
+    if (!cat) return;
+    setDepreciationMethod(cat.defaultMethod);
+    setUsefulLifeMonths(String(cat.defaultUsefulLifeMonths));
+  };
+
+  const openCreateAssetModal = () => {
+    const firstActiveCat = categories.find((c) => c.active !== false && c.isActive !== false);
+    setEditingAsset(null);
+    setAssetCategoryId(firstActiveCat?.id || '');
+    setAssetCode('');
+    setAssetName('');
+    setAssetDescription('');
+    setAssetSerialNumber('');
+    setAssetSupplierId('');
+    setAcquisitionDate('');
+    setCapitalizationDate('');
+    setAssetCost('');
+    setResidualValue('');
+    setUsefulLifeMonths(firstActiveCat ? String(firstActiveCat.defaultUsefulLifeMonths) : '36');
+    setDepreciationMethod(firstActiveCat ? firstActiveCat.defaultMethod : 'SLM');
+    setWdvAnnualRate('');
+    setError(null);
+    setSuccessMsg(null);
+    setAssetModalOpen(true);
+  };
+
+  const openEditAssetModal = (asset: FixedAssetResponse) => {
+    if (asset.status !== 'DRAFT') return;
+    setEditingAsset(asset);
+    setAssetCategoryId(asset.categoryId);
+    setAssetCode(asset.assetCode);
+    setAssetName(asset.name);
+    setAssetDescription(asset.description || '');
+    setAssetSerialNumber(asset.serialNumber || '');
+    setAssetSupplierId(asset.supplierId || '');
+    setAcquisitionDate(asset.acquisitionDate || '');
+    setCapitalizationDate(asset.capitalizationDate || '');
+    setAssetCost(String(asset.cost));
+    setResidualValue(String(asset.residualValue));
+    setUsefulLifeMonths(String(asset.usefulLifeMonths));
+    setDepreciationMethod(asset.depreciationMethod);
+    setWdvAnnualRate(asset.wdvAnnualRate != null ? String(asset.wdvAnnualRate) : '');
+    setError(null);
+    setSuccessMsg(null);
+    setAssetModalOpen(true);
+  };
+
+  const handleSaveAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    const payload: FixedAssetRequest = {
+      categoryId: assetCategoryId,
+      assetCode: assetCode.trim(),
+      name: assetName.trim(),
+      description: assetDescription.trim() || undefined,
+      serialNumber: assetSerialNumber.trim() || undefined,
+      supplierId: assetSupplierId || null,
+      acquisitionDate,
+      capitalizationDate: capitalizationDate || null,
+      cost: Number(assetCost),
+      residualValue: residualValue !== '' ? Number(residualValue) : null,
+      usefulLifeMonths: usefulLifeMonths !== '' ? Number(usefulLifeMonths) : null,
+      depreciationMethod,
+      wdvAnnualRate: wdvAnnualRate !== '' ? Number(wdvAnnualRate) : null,
+      version: editingAsset?.version,
+    };
+
+    try {
+      if (editingAsset) {
+        await request(
+          'PUT',
+          `/api/accounting/fixed-assets/assets/${editingAsset.id}?organizationId=${organizationId}`,
+          payload
+        );
+        setSuccessMsg(t('accounting.fixedAssets.messages.assetUpdated'));
+      } else {
+        await request(
+          'POST',
+          `/api/accounting/fixed-assets/assets?organizationId=${organizationId}`,
+          payload
+        );
+        setSuccessMsg(t('accounting.fixedAssets.messages.assetCreated'));
+      }
+      setAssetModalOpen(false);
+      await loadAssets();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openCreateCategoryModal = () => {
+    setEditingCat(null);
+    setCatCode('');
+    setCatName('');
+    setCatDescription('');
+    setCatDefaultMethod('SLM');
+    setCatDefaultLife('36');
+    setCatDefaultResidualPct('5');
+    setCatAssetAccountId(assetAccounts[0]?.id || '');
+    setCatAccumDeprAccountId(assetAccounts[1]?.id || assetAccounts[0]?.id || '');
+    setCatDeprExpenseAccountId(expenseAccounts[0]?.id || '');
+    setCatDisposalAccountId(disposalAccounts[0]?.id || '');
+    setCatIsActive(true);
+    setError(null);
+    setSuccessMsg(null);
+    setCatModalOpen(true);
+  };
+
+  const openEditCategoryModal = (cat: FixedAssetCategoryResponse) => {
+    setEditingCat(cat);
+    setCatCode(cat.code);
+    setCatName(cat.name);
+    setCatDescription(cat.description || '');
+    setCatDefaultMethod(cat.defaultMethod);
+    setCatDefaultLife(String(cat.defaultUsefulLifeMonths));
+    setCatDefaultResidualPct(String(cat.defaultResidualPercent));
+    setCatAssetAccountId(cat.assetAccountId);
+    setCatAccumDeprAccountId(cat.accumDeprAccountId);
+    setCatDeprExpenseAccountId(cat.deprExpenseAccountId);
+    setCatDisposalAccountId(cat.disposalGainLossAccountId);
+    setCatIsActive(cat.active !== false && cat.isActive !== false);
+    setError(null);
+    setSuccessMsg(null);
+    setCatModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    const payload: FixedAssetCategoryRequest = {
+      code: catCode.trim(),
+      name: catName.trim(),
+      description: catDescription.trim() || undefined,
+      defaultMethod: catDefaultMethod,
+      defaultUsefulLifeMonths: Number(catDefaultLife),
+      defaultResidualPercent: Number(catDefaultResidualPct),
+      assetAccountId: catAssetAccountId,
+      accumDeprAccountId: catAccumDeprAccountId,
+      deprExpenseAccountId: catDeprExpenseAccountId,
+      disposalGainLossAccountId: catDisposalAccountId,
+      isActive: catIsActive,
+      version: editingCat?.version,
+    };
+
+    try {
+      if (editingCat) {
+        await request(
+          'PUT',
+          `/api/accounting/fixed-assets/categories/${editingCat.id}?organizationId=${organizationId}`,
+          payload
+        );
+        setSuccessMsg(t('accounting.fixedAssets.messages.categoryUpdated'));
+      } else {
+        await request(
+          'POST',
+          `/api/accounting/fixed-assets/categories?organizationId=${organizationId}`,
+          payload
+        );
+        setSuccessMsg(t('accounting.fixedAssets.messages.categoryCreated'));
+      }
+      setCatModalOpen(false);
+      await loadCategories();
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalCatPages = Math.max(1, Math.ceil(categories.length / catPageSize));
+  const pagedCategories = categories.slice(catPage * catPageSize, (catPage + 1) * catPageSize);
+
+  return (
+    <div className="accounting-subview" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h2 style={{ margin: 0, color: '#111827', fontSize: '1.25rem' }}>
+            {t('accounting.fixedAssets.title')}
+          </h2>
+          <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '0.875rem' }}>
+            {t('accounting.fixedAssets.subtitle')}
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px' }}>
+          {canManage && subTab === 'register' && (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+              onClick={openCreateAssetModal}
+            >
+              {t('accounting.fixedAssets.actions.newAsset')}
+            </button>
+          )}
+          {canManage && subTab === 'categories' && (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+              onClick={openCreateCategoryModal}
+            >
+              {t('accounting.fixedAssets.actions.newCategory')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Read-only notice for MEMBER */}
+      {!canManage && (
+        <div
+          role="status"
+          style={{
+            padding: '10px 14px',
+            borderRadius: '8px',
+            backgroundColor: '#fff7ed',
+            border: '1px solid #fed7aa',
+            color: '#9a3412',
+            fontSize: '0.875rem',
+          }}
+        >
+          {t('accounting.fixedAssets.readOnlyBanner')}
+        </div>
+      )}
+
+      {/* Alerts */}
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            borderRadius: '8px',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            fontSize: '0.875rem',
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      {successMsg && (
+        <div
+          role="status"
+          style={{
+            padding: '10px 14px',
+            borderRadius: '8px',
+            backgroundColor: '#f0fdf4',
+            border: '1px solid #bbf7d0',
+            color: '#166534',
+            fontSize: '0.875rem',
+          }}
+        >
+          {successMsg}
+        </div>
+      )}
+
+      {/* Sub-navigation */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #e5e7eb', paddingBottom: '8px' }}>
+        <button
+          type="button"
+          className={`tab-btn ${subTab === 'register' ? 'active' : ''}`}
+          style={
+            subTab === 'register'
+              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
+              : undefined
+          }
+          onClick={() => {
+            setSubTab('register');
+            setError(null);
+            setSuccessMsg(null);
+          }}
+        >
+          {t('accounting.fixedAssets.tabs.register')}
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${subTab === 'categories' ? 'active' : ''}`}
+          style={
+            subTab === 'categories'
+              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
+              : undefined
+          }
+          onClick={() => {
+            setSubTab('categories');
+            setError(null);
+            setSuccessMsg(null);
+          }}
+        >
+          {t('accounting.fixedAssets.tabs.categories')}
+        </button>
+      </div>
+
+      {/* ASSET REGISTER SECTION */}
+      {subTab === 'register' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* Filters */}
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              aria-label={t('accounting.fixedAssets.filters.searchPlaceholder')}
+              placeholder={t('accounting.fixedAssets.filters.searchPlaceholder')}
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(0);
+              }}
+              style={{ flex: '1 1 240px', padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+            />
+            <select
+              aria-label={t('accounting.fixedAssets.fields.category')}
+              value={filterCategoryId}
+              onChange={(e) => {
+                setFilterCategoryId(e.target.value);
+                setPage(0);
+              }}
+              style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+            >
+              <option value="">{t('accounting.fixedAssets.filters.allCategories')}</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.code} — {cat.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t('accounting.fixedAssets.fields.status')}
+              value={filterStatus}
+              onChange={(e) => {
+                setFilterStatus(e.target.value);
+                setPage(0);
+              }}
+              style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+            >
+              <option value="">{t('accounting.fixedAssets.filters.allStatuses')}</option>
+              {ASSET_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {t(`accounting.fixedAssets.status.${s}`)}
+                </option>
+              ))}
+            </select>
+            {(searchInput || filterCategoryId || filterStatus) && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setSearchInput('');
+                  setFilterCategoryId('');
+                  setFilterStatus('');
+                  setPage(0);
+                }}
+              >
+                {t('accounting.fixedAssets.actions.clearFilters')}
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div style={{ padding: '24px', textAlign: 'center', color: '#6b7280' }}>
+              {t('accounting.fixedAssets.loading')}
+            </div>
+          ) : assetsPage.content.length === 0 ? (
+            <div
+              style={{
+                padding: '28px',
+                textAlign: 'center',
+                color: '#6b7280',
+                backgroundColor: '#f9fafb',
+                borderRadius: '8px',
+                border: '1px solid #e5e7eb',
+              }}
+            >
+              {t('accounting.fixedAssets.emptyAssets')}
+            </div>
+          ) : (
+            <>
+              <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.assetCode')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.name')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.category')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.method')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.usefulLifeMonths')}</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>{t('accounting.fixedAssets.fields.cost')}</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>{t('accounting.fixedAssets.fields.residualValue')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.capitalizationState')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.status')}</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>{t('members.actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assetsPage.content.map((asset) => {
+                      const isDraft = asset.status === 'DRAFT';
+                      const isCapitalized = Boolean(asset.capitalizationJournalEntryId) || !isDraft;
+                      return (
+                        <tr key={asset.id} style={{ borderTop: '1px solid #e5e7eb' }}>
+                          <td style={{ padding: '10px 12px', fontWeight: 600 }}>{asset.assetCode}</td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <div>{asset.name}</div>
+                            {asset.serialNumber && (
+                              <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{asset.serialNumber}</div>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            {asset.categoryCode ? `${asset.categoryCode} — ` : ''}
+                            {asset.categoryName || asset.categoryId}
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>{asset.depreciationMethod}</td>
+                          <td style={{ padding: '10px 12px' }}>{asset.usefulLifeMonths}</td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                            {formatCurrency(asset.cost, currencySymbol)}
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                            {formatCurrency(asset.residualValue, currencySymbol)}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontSize: '0.8rem' }}>
+                            {isCapitalized
+                              ? t('accounting.fixedAssets.capitalization.capitalized')
+                              : t('accounting.fixedAssets.capitalization.notCapitalized')}
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <span
+                              style={{
+                                ...getStatusBadgeStyle(asset.status),
+                                padding: '3px 8px',
+                                borderRadius: '9999px',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                display: 'inline-block',
+                              }}
+                            >
+                              {t(`accounting.fixedAssets.status.${asset.status}`)}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ marginRight: '6px' }}
+                              onClick={() => handleOpenAssetDetail(asset.id)}
+                            >
+                              {t('accounting.fixedAssets.actions.view')}
+                            </button>
+                            {canManage && (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                disabled={!isDraft}
+                                title={!isDraft ? t('accounting.fixedAssets.draftOnlyNotice') : undefined}
+                                onClick={() => openEditAssetModal(asset)}
+                              >
+                                {t('accounting.fixedAssets.actions.edit')}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.875rem', color: '#4b5563' }}>
+                <span>
+                  {t('accounting.fixedAssets.paginationSummary', {
+                    page: assetsPage.page + 1,
+                    totalPages: Math.max(1, assetsPage.totalPages),
+                    total: assetsPage.totalElements,
+                  })}
+                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={assetsPage.page <= 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  >
+                    {t('accounting.fixedAssets.actions.prevPage')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={assetsPage.last}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    {t('accounting.fixedAssets.actions.nextPage')}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* CATEGORIES SECTION */}
+      {subTab === 'categories' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.875rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={activeCategoriesOnly}
+                onChange={(e) => {
+                  setActiveCategoriesOnly(e.target.checked);
+                  setCatPage(0);
+                }}
+              />
+              {t('accounting.fixedAssets.filters.activeOnly')}
+            </label>
+          </div>
+
+          {categories.length === 0 ? (
+            <div
+              style={{
+                padding: '28px',
+                textAlign: 'center',
+                color: '#6b7280',
+                backgroundColor: '#f9fafb',
+                borderRadius: '8px',
+                border: '1px solid #e5e7eb',
+              }}
+            >
+              {t('accounting.fixedAssets.emptyCategories')}
+            </div>
+          ) : (
+            <>
+              <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.categoryCode')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.categoryName')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.defaultMethod')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.defaultLife')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.defaultResidualPct')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.assetAccount')}</th>
+                      <th style={{ padding: '10px 12px' }}>{t('accounting.fixedAssets.fields.status')}</th>
+                      {canManage && <th style={{ padding: '10px 12px', textAlign: 'right' }}>{t('members.actions')}</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedCategories.map((cat) => {
+                      const isCatActive = cat.active !== false && cat.isActive !== false;
+                      return (
+                        <tr key={cat.id} style={{ borderTop: '1px solid #e5e7eb' }}>
+                          <td style={{ padding: '10px 12px', fontWeight: 600 }}>{cat.code}</td>
+                          <td style={{ padding: '10px 12px' }}>{cat.name}</td>
+                          <td style={{ padding: '10px 12px' }}>{cat.defaultMethod}</td>
+                          <td style={{ padding: '10px 12px' }}>{cat.defaultUsefulLifeMonths}</td>
+                          <td style={{ padding: '10px 12px' }}>{cat.defaultResidualPercent}%</td>
+                          <td style={{ padding: '10px 12px', fontSize: '0.85rem' }}>
+                            {cat.assetAccountName || cat.assetAccountId}
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <span
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: '9999px',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                backgroundColor: isCatActive ? '#dcfce7' : '#f3f4f6',
+                                color: isCatActive ? '#166534' : '#6b7280',
+                              }}
+                            >
+                              {isCatActive
+                                ? t('accounting.fixedAssets.fields.activeStatus')
+                                : t('accounting.fixedAssets.fields.inactiveStatus')}
+                            </span>
+                          </td>
+                          {canManage && (
+                            <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => openEditCategoryModal(cat)}
+                              >
+                                {t('accounting.fixedAssets.actions.edit')}
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {totalCatPages > 1 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.875rem', color: '#4b5563' }}>
+                  <span>
+                    {t('accounting.fixedAssets.paginationSummary', {
+                      page: catPage + 1,
+                      totalPages: totalCatPages,
+                      total: categories.length,
+                    })}
+                  </span>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={catPage <= 0}
+                      onClick={() => setCatPage((p) => Math.max(0, p - 1))}
+                    >
+                      {t('accounting.fixedAssets.actions.prevPage')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={catPage + 1 >= totalCatPages}
+                      onClick={() => setCatPage((p) => p + 1)}
+                    >
+                      {t('accounting.fixedAssets.actions.nextPage')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ASSET DETAIL MODAL */}
+      {detailAsset && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t('accounting.fixedAssets.modal.assetDetails')}>
+          <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3 style={{ margin: 0 }}>{t('accounting.fixedAssets.modal.assetDetails')}</h3>
+              <button type="button" className="btn-secondary" onClick={() => setDetailAsset(null)}>
+                {t('accounting.fixedAssets.actions.close')}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px', fontSize: '0.9rem' }}>
+              <div><strong>{t('accounting.fixedAssets.fields.assetCode')}:</strong> {detailAsset.assetCode}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.name')}:</strong> {detailAsset.name}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.category')}:</strong> {detailAsset.categoryName || detailAsset.categoryId}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.status')}:</strong> {t(`accounting.fixedAssets.status.${detailAsset.status}`)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.serialNumber')}:</strong> {detailAsset.serialNumber || '—'}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.supplier')}:</strong> {detailAsset.supplierName || '—'}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.acquisitionDate')}:</strong> {detailAsset.acquisitionDate}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.capitalizationDate')}:</strong> {detailAsset.capitalizationDate || '—'}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.cost')}:</strong> {formatCurrency(detailAsset.cost, currencySymbol)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.residualValue')}:</strong> {formatCurrency(detailAsset.residualValue, currencySymbol)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.accumDepr')}:</strong> {formatCurrency(detailAsset.accumulatedDepreciation, currencySymbol)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.netBookValue')}:</strong> {formatCurrency(detailAsset.netBookValue, currencySymbol)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.method')}:</strong> {t(`accounting.fixedAssets.method.${detailAsset.depreciationMethod}`)}</div>
+              <div><strong>{t('accounting.fixedAssets.fields.usefulLifeMonths')}:</strong> {detailAsset.usefulLifeMonths}</div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <strong>{t('accounting.fixedAssets.fields.capitalizationState')}:</strong>{' '}
+                {detailAsset.capitalizationJournalEntryId || detailAsset.status !== 'DRAFT'
+                  ? `${t('accounting.fixedAssets.capitalization.capitalized')} (${detailAsset.capitalizationJournalEntryId || ''})`
+                  : t('accounting.fixedAssets.capitalization.notCapitalized')}
+              </div>
+              {detailAsset.description && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <strong>{t('accounting.fixedAssets.fields.description')}:</strong> {detailAsset.description}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ASSET CREATE / EDIT MODAL */}
+      {assetModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={editingAsset ? t('accounting.fixedAssets.modal.editAsset') : t('accounting.fixedAssets.modal.createAsset')}>
+          <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+            <h3 style={{ marginTop: 0 }}>
+              {editingAsset ? t('accounting.fixedAssets.modal.editAsset') : t('accounting.fixedAssets.modal.createAsset')}
+            </h3>
+            <form onSubmit={handleSaveAsset} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.category')} *</span>
+                <select
+                  required
+                  value={assetCategoryId}
+                  onChange={(e) => {
+                    setAssetCategoryId(e.target.value);
+                    if (!editingAsset) applyCategoryDefaultsToForm(e.target.value);
+                  }}
+                >
+                  <option value="">{t('accounting.fixedAssets.fields.selectCategory')}</option>
+                  {categories
+                    .filter((c) => c.active !== false && c.isActive !== false)
+                    .map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.code} — {cat.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.assetCode')} *</span>
+                <input required type="text" value={assetCode} onChange={(e) => setAssetCode(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.fields.name')} *</span>
+                <input required type="text" value={assetName} onChange={(e) => setAssetName(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.serialNumber')}</span>
+                <input type="text" value={assetSerialNumber} onChange={(e) => setAssetSerialNumber(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.supplier')}</span>
+                <select value={assetSupplierId} onChange={(e) => setAssetSupplierId(e.target.value)}>
+                  <option value="">{t('accounting.fixedAssets.fields.noSupplier')}</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.acquisitionDate')} *</span>
+                <input required type="date" value={acquisitionDate} onChange={(e) => setAcquisitionDate(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.capitalizationDate')}</span>
+                <input type="date" value={capitalizationDate} onChange={(e) => setCapitalizationDate(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.cost')} *</span>
+                <input required type="number" step="0.01" min="0.01" value={assetCost} onChange={(e) => setAssetCost(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.residualValue')}</span>
+                <input type="number" step="0.01" min="0" value={residualValue} onChange={(e) => setResidualValue(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.method')} *</span>
+                <select
+                  value={depreciationMethod}
+                  onChange={(e) => setDepreciationMethod(e.target.value as DepreciationMethod)}
+                >
+                  <option value="SLM">{t('accounting.fixedAssets.method.SLM')}</option>
+                  <option value="WDV">{t('accounting.fixedAssets.method.WDV')}</option>
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.usefulLifeMonths')}</span>
+                <input type="number" min="1" value={usefulLifeMonths} onChange={(e) => setUsefulLifeMonths(e.target.value)} />
+              </label>
+
+              {depreciationMethod === 'WDV' && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span>{t('accounting.fixedAssets.fields.wdvRate')}</span>
+                  <input type="number" step="0.01" min="0.01" max="100" value={wdvAnnualRate} onChange={(e) => setWdvAnnualRate(e.target.value)} />
+                </label>
+              )}
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.fields.description')}</span>
+                <textarea rows={2} value={assetDescription} onChange={(e) => setAssetDescription(e.target.value)} />
+              </label>
+
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button type="button" className="btn-secondary" onClick={() => setAssetModalOpen(false)}>
+                  {t('accounting.fixedAssets.actions.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                  disabled={saving}
+                >
+                  {saving ? t('accounting.fixedAssets.actions.saving') : t('accounting.fixedAssets.actions.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CATEGORY CREATE / EDIT MODAL */}
+      {catModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={editingCat ? t('accounting.fixedAssets.modal.editCategory') : t('accounting.fixedAssets.modal.createCategory')}>
+          <div className="modal-content" style={{ maxWidth: '640px', width: '95%' }}>
+            <h3 style={{ marginTop: 0 }}>
+              {editingCat ? t('accounting.fixedAssets.modal.editCategory') : t('accounting.fixedAssets.modal.createCategory')}
+            </h3>
+            {editingCat && (
+              <p style={{ margin: '0 0 12px', fontSize: '0.8rem', color: '#9a3412', backgroundColor: '#fff7ed', padding: '8px 10px', borderRadius: '6px' }}>
+                {t('accounting.fixedAssets.referencedCategoryNotice')}
+              </p>
+            )}
+            <form onSubmit={handleSaveCategory} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.categoryCode')} *</span>
+                <input required type="text" value={catCode} onChange={(e) => setCatCode(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.categoryName')} *</span>
+                <input required type="text" value={catName} onChange={(e) => setCatName(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.defaultMethod')} *</span>
+                <select
+                  value={catDefaultMethod}
+                  onChange={(e) => setCatDefaultMethod(e.target.value as DepreciationMethod)}
+                >
+                  <option value="SLM">{t('accounting.fixedAssets.method.SLM')}</option>
+                  <option value="WDV">{t('accounting.fixedAssets.method.WDV')}</option>
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.defaultLife')} *</span>
+                <input required type="number" min="1" value={catDefaultLife} onChange={(e) => setCatDefaultLife(e.target.value)} />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.defaultResidualPct')} *</span>
+                <input required type="number" step="0.01" min="0" max="100" value={catDefaultResidualPct} onChange={(e) => setCatDefaultResidualPct(e.target.value)} />
+              </label>
+
+              {editingCat && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'end', paddingBottom: '6px' }}>
+                  <input type="checkbox" checked={catIsActive} onChange={(e) => setCatIsActive(e.target.checked)} />
+                  <span>{t('accounting.fixedAssets.fields.activeStatus')}</span>
+                </label>
+              )}
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.assetAccount')} *</span>
+                <select required value={catAssetAccountId} onChange={(e) => setCatAssetAccountId(e.target.value)}>
+                  <option value="">{t('accounting.fixedAssets.fields.selectAccount')}</option>
+                  {assetAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.accountCode} — {a.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.accumDeprAccount')} *</span>
+                <select required value={catAccumDeprAccountId} onChange={(e) => setCatAccumDeprAccountId(e.target.value)}>
+                  <option value="">{t('accounting.fixedAssets.fields.selectAccount')}</option>
+                  {assetAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.accountCode} — {a.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.deprExpenseAccount')} *</span>
+                <select required value={catDeprExpenseAccountId} onChange={(e) => setCatDeprExpenseAccountId(e.target.value)}>
+                  <option value="">{t('accounting.fixedAssets.fields.selectAccount')}</option>
+                  {expenseAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.accountCode} — {a.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span>{t('accounting.fixedAssets.fields.disposalAccount')} *</span>
+                <select required value={catDisposalAccountId} onChange={(e) => setCatDisposalAccountId(e.target.value)}>
+                  <option value="">{t('accounting.fixedAssets.fields.selectAccount')}</option>
+                  {disposalAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.accountCode} — {a.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                <span>{t('accounting.fixedAssets.fields.description')}</span>
+                <textarea rows={2} value={catDescription} onChange={(e) => setCatDescription(e.target.value)} />
+              </label>
+
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+                <button type="button" className="btn-secondary" onClick={() => setCatModalOpen(false)}>
+                  {t('accounting.fixedAssets.actions.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                  disabled={saving}
+                >
+                  {saving ? t('accounting.fixedAssets.actions.saving') : t('accounting.fixedAssets.actions.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
