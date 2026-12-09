@@ -1,0 +1,30 @@
+package com.virtualca.repository.accounting;
+
+import com.virtualca.model.accounting.DepreciationScheduleStatus;
+import com.virtualca.model.accounting.FixedAssetDepreciationSchedule;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.UUID;
+
+@Repository
+public interface FixedAssetDepreciationScheduleRepository
+        extends JpaRepository<FixedAssetDepreciationSchedule, UUID> {
+
+    List<FixedAssetDepreciationSchedule> findByOrganizationIdAndAssetIdOrderByScheduleVersionAscPeriodNumberAsc(
+            UUID organizationId, UUID assetId);
+
+    List<FixedAssetDepreciationSchedule> findByOrganizationIdAndAssetIdAndStatusOrderByPeriodNumberAsc(
+            UUID organizationId, UUID assetId, DepreciationScheduleStatus status);
+
+    @Query("SELECT COALESCE(MAX(s.scheduleVersion), 0) FROM FixedAssetDepreciationSchedule s " +
+           "WHERE s.organizationId = :orgId AND s.assetId = :assetId")
+    int findMaxScheduleVersion(@Param("orgId") UUID orgId, @Param("assetId") UUID assetId);
+
+    @Query("SELECT COALESCE(MAX(s.periodNumber), 0) FROM FixedAssetDepreciationSchedule s " +
+           "WHERE s.organizationId = :orgId AND s.assetId = :assetId AND s.status = 'POSTED'")
+    int findMaxPostedPeriodNumber(@Param("orgId") UUID orgId, @Param("assetId") UUID assetId);
+}

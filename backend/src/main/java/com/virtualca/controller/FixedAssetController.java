@@ -5,6 +5,7 @@ import com.virtualca.dto.accounting.fixedassets.*;
 import com.virtualca.model.accounting.FixedAssetStatus;
 import com.virtualca.security.UserPrincipal;
 import com.virtualca.service.accounting.FixedAssetCategoryService;
+import com.virtualca.service.accounting.FixedAssetDepreciationScheduleService;
 import com.virtualca.service.accounting.FixedAssetService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,10 +22,15 @@ public class FixedAssetController {
 
     private final FixedAssetCategoryService categoryService;
     private final FixedAssetService assetService;
+    private final FixedAssetDepreciationScheduleService scheduleService;
 
-    public FixedAssetController(FixedAssetCategoryService categoryService, FixedAssetService assetService) {
+    public FixedAssetController(
+            FixedAssetCategoryService categoryService,
+            FixedAssetService assetService,
+            FixedAssetDepreciationScheduleService scheduleService) {
         this.categoryService = categoryService;
         this.assetService = assetService;
+        this.scheduleService = scheduleService;
     }
 
     @GetMapping("/categories")
@@ -134,5 +140,36 @@ public class FixedAssetController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(assetService.capitalizeAsset(
                 orgId, id, request, principal.getId(), principal.getUsername()));
+    }
+
+    @PostMapping("/assets/{id}/schedule/generate")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<List<DepreciationScheduleLineResponse>> generateSchedule(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody DepreciationScheduleGenerateRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(scheduleService.generateSchedule(
+                orgId, id, request, principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/assets/{id}/schedule")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<DepreciationScheduleLineResponse>> getSchedule(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "includeSuperseded", defaultValue = "false") boolean includeSuperseded) {
+        return ResponseEntity.ok(scheduleService.getSchedule(orgId, id, includeSuperseded));
+    }
+
+    @GetMapping("/assets/{id}/schedule/summary")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<DepreciationScheduleSummaryResponse> getScheduleSummary(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(scheduleService.getScheduleSummary(orgId, id));
     }
 }

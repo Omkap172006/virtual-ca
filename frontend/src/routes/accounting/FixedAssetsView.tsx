@@ -5,6 +5,9 @@ import { ChartOfAccount, Supplier } from '../../types/accounting';
 import {
   CapitalizationSource,
   DepreciationMethod,
+  DepreciationScheduleGenerateRequest,
+  DepreciationScheduleLineResponse,
+  DepreciationScheduleSummaryResponse,
   FixedAssetCapitalizationOptionsResponse,
   FixedAssetCapitalizationResponse,
   FixedAssetCapitalizeRequest,
@@ -139,6 +142,13 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [capDescription, setCapDescription] = useState('');
   const [capConfirmed, setCapConfirmed] = useState(false);
   const [capIdemKey, setCapIdemKey] = useState('');
+
+  // Depreciation Schedule modal state
+  const [schedAsset, setSchedAsset] = useState<FixedAssetResponse | null>(null);
+  const [schedSummary, setSchedSummary] = useState<DepreciationScheduleSummaryResponse | null>(null);
+  const [schedLines, setSchedLines] = useState<DepreciationScheduleLineResponse[]>([]);
+  const [schedEndDate, setSchedEndDate] = useState('');
+  const [schedIsPreview, setSchedIsPreview] = useState(false);
 
   const assetAccounts = useMemo(
     () => accounts.filter((a) => a.isActive && a.accountType === 'ASSET'),
@@ -489,6 +499,61 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
     }
   };
 
+  const openScheduleModal = async (asset: FixedAssetResponse) => {
+    setError(null);
+    setSuccessMsg(null);
+    setSchedAsset(asset);
+    setSchedSummary(null);
+    setSchedLines([]);
+    setSchedIsPreview(false);
+    const defaultEnd = asset.capitalizationDate
+      ? `${Number(asset.capitalizationDate.slice(0, 4)) + 1}-03-31`
+      : new Date().toISOString().slice(0, 10);
+    setSchedEndDate(defaultEnd);
+
+    try {
+      const [sum, lines] = await Promise.all([
+        request('GET', `/api/accounting/fixed-assets/assets/${asset.id}/schedule/summary?organizationId=${organizationId}`),
+        request('GET', `/api/accounting/fixed-assets/assets/${asset.id}/schedule?organizationId=${organizationId}`),
+      ]);
+      setSchedSummary(sum || null);
+      setSchedLines(Array.isArray(lines) ? lines : []);
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
+    }
+  };
+
+  const handleGenerateSchedule = async (previewOnly: boolean) => {
+    if (!canManage || !schedAsset || !schedEndDate || saving) return;
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    const payload: DepreciationScheduleGenerateRequest = {
+      endDate: schedEndDate,
+      previewOnly,
+    };
+    try {
+      const lines: DepreciationScheduleLineResponse[] = await request(
+        'POST',
+        `/api/accounting/fixed-assets/assets/${schedAsset.id}/schedule/generate?organizationId=${organizationId}`,
+        payload
+      );
+      setSchedLines(Array.isArray(lines) ? lines : []);
+      setSchedIsPreview(previewOnly);
+      if (!previewOnly) {
+        setSuccessMsg(t('accounting.fixedAssets.schedule.savedMsg'));
+        const sum = await request(
+          'GET',
+          `/api/accounting/fixed-assets/assets/${schedAsset.id}/schedule/summary?organizationId=${organizationId}`
+        );
+        setSchedSummary(sum || null);
+      }
+    } catch (err: unknown) {
+      setError(formatApiError(err, 'accounting.fixedAssets.messages.saveError'));
+    } finally {
+      setSaving(false);
+    }
+  };
   const totalCatPages = Math.max(1, Math.ceil(categories.length / catPageSize));
   const pagedCategories = categories.slice(catPage * catPageSize, (catPage + 1) * catPageSize);
 
@@ -767,6 +832,16 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                             >
                               {t('accounting.fixedAssets.actions.view')}
                             </button>
+                            {!isDraft && (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                style={{ marginRight: canManage ? '6px' : undefined }}
+                                onClick={() => openScheduleModal(asset)}
+                              >
+                                {t('accounting.fixedAssets.actions.schedule')}
+                              </button>
+                            )}
                             {canManage && (
                               <>
                                 <button
@@ -1394,6 +1469,141 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* DEPRECIATION SCHEDULE MODAL */}
+      {schedAsset && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t('accounting.fixedAssets.modal.depreciationSchedule')}>
+          <div className="modal-content" style={{ maxWidth: '860px', width: '96%', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <h3 style={{ margin: 0 }}>
+                {t('accounting.fixedAssets.modal.depreciationSchedule')} — {schedAsset.assetCode} ({schedAsset.name})
+              </h3>
+              <button type="button" className="btn-secondary" onClick={() => setSchedAsset(null)}>
+                {t('accounting.fixedAssets.actions.close')}
+              </button>
+            </div>
+
+            {/* General accounting depreciation disclaimer */}
+            <div
+              role="note"
+              style={{
+                padding: '8px 12px',
+                borderRadius: '6px',
+                backgroundColor: '#fff7ed',
+                border: '1px solid #fdba74',
+                color: '#9a3412',
+                fontSize: '0.82rem',
+                marginBottom: '12px',
+              }}
+            >
+              {t('accounting.fixedAssets.schedule.disclaimer')}
+            </div>
+
+            {/* Summary grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px', marginBottom: '12px', fontSize: '0.85rem' }}>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.fields.method')}</div>
+                <strong>{schedSummary?.method || schedAsset.depreciationMethod}</strong>
+                {(schedSummary?.method || schedAsset.depreciationMethod) === 'WDV' && (schedSummary?.wdvAnnualRate ?? schedAsset.wdvAnnualRate) != null && (
+                  <span> ({schedSummary?.wdvAnnualRate ?? schedAsset.wdvAnnualRate}%)</span>
+                )}
+              </div>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.fields.usefulLifeMonths')}</div>
+                <strong>{schedSummary?.usefulLifeMonths ?? schedAsset.usefulLifeMonths}</strong>
+              </div>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.fields.residualValue')}</div>
+                <strong>{formatCurrency(schedSummary?.residualValue ?? schedAsset.residualValue, currencySymbol)}</strong>
+              </div>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.schedule.version')}</div>
+                <strong>v{schedSummary?.activeScheduleVersion ?? 0}</strong>
+                {schedIsPreview && (
+                  <span style={{ marginLeft: '6px', color: '#c2410c', fontSize: '0.75rem' }}>
+                    {t('accounting.fixedAssets.schedule.previewBadge')}
+                  </span>
+                )}
+              </div>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.schedule.totalPlanned')}</div>
+                <strong>{formatCurrency(schedSummary?.totalPlannedDepreciation ?? 0, currencySymbol)}</strong>
+              </div>
+              <div style={{ padding: '8px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                <div style={{ color: '#6b7280' }}>{t('accounting.fixedAssets.schedule.remainingNbv')}</div>
+                <strong>{formatCurrency(schedSummary?.remainingNbv ?? schedAsset.netBookValue, currencySymbol)}</strong>
+              </div>
+            </div>
+
+            {/* Generation Controls (OWNER/ADMIN only) */}
+            {canManage && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '12px' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
+                  <span>{t('accounting.fixedAssets.schedule.endDate')}</span>
+                  <input type="date" value={schedEndDate} onChange={(e) => setSchedEndDate(e.target.value)} />
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={saving || !schedEndDate}
+                  onClick={() => handleGenerateSchedule(true)}
+                >
+                  {t('accounting.fixedAssets.actions.previewSchedule')}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                  disabled={saving || !schedEndDate}
+                  onClick={() => handleGenerateSchedule(false)}
+                >
+                  {saving ? t('accounting.fixedAssets.actions.saving') : t('accounting.fixedAssets.actions.saveSchedule')}
+                </button>
+              </div>
+            )}
+
+            {schedLines.length === 0 ? (
+              <div style={{ padding: '20px', textAlign: 'center', color: '#6b7280', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                {t('accounting.fixedAssets.schedule.empty')}
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f9fafb', textAlign: 'left' }}>
+                      <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.period')}</th>
+                      <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.startDate')}</th>
+                      <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.schedule.endDateCol')}</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.schedule.openingNbv')}</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.schedule.depreciation')}</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.schedule.closingAccum')}</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>{t('accounting.fixedAssets.schedule.closingNbv')}</th>
+                      <th style={{ padding: '8px 10px' }}>{t('accounting.fixedAssets.fields.status')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schedLines.map((line) => (
+                      <tr key={`${line.scheduleVersion}-${line.periodNumber}`} style={{ borderTop: '1px solid #e5e7eb' }}>
+                        <td style={{ padding: '8px 10px' }}>#{line.periodNumber} (v{line.scheduleVersion})</td>
+                        <td style={{ padding: '8px 10px' }}>{line.periodStartDate}</td>
+                        <td style={{ padding: '8px 10px' }}>{line.periodEndDate}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{formatCurrency(line.openingNbv, currencySymbol)}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600 }}>
+                          {formatCurrency(line.depreciationAmount, currencySymbol)}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+                          {formatCurrency(line.closingAccumulatedDepreciation, currencySymbol)}
+                        </td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{formatCurrency(line.closingNbv, currencySymbol)}</td>
+                        <td style={{ padding: '8px 10px' }}>{t(`accounting.fixedAssets.schedule.status.${line.status}`)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

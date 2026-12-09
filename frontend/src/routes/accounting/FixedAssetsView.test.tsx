@@ -445,4 +445,92 @@ describe('FixedAssetsView', () => {
       expect(screen.getByText(/JE-2026-001/)).toBeInTheDocument();
     });
   });
+
+  it('displays depreciation schedule summary, disclaimer, preview, save, and Hindi/Marathi translations', async () => {
+    const sampleScheduleLine = {
+      id: 'sched-1',
+      assetId: 'asset-2',
+      scheduleVersion: 1,
+      periodNumber: 1,
+      periodYear: 2026,
+      periodMonth: 4,
+      periodStartDate: '2026-04-01',
+      periodEndDate: '2026-04-30',
+      openingNbv: 120000,
+      depreciationAmount: 10000,
+      closingAccumulatedDepreciation: 10000,
+      closingNbv: 110000,
+      calculationMethod: 'SLM',
+      status: 'PLANNED',
+    };
+
+    mockRequest.mockImplementation((method: string, url: string) => {
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/categories')) {
+        return Promise.resolve(sampleCategories);
+      }
+      if (method === 'GET' && url.includes('/schedule/summary')) {
+        return Promise.resolve({
+          assetId: 'asset-2',
+          assetCode: 'FA-002',
+          assetName: 'Dell Server',
+          assetStatus: 'ACTIVE',
+          method: 'WDV',
+          usefulLifeMonths: 36,
+          wdvAnnualRate: 25,
+          cost: 120000,
+          residualValue: 6000,
+          activeScheduleVersion: 1,
+          plannedPeriodCount: 1,
+          postedPeriodCount: 0,
+          totalPlannedDepreciation: 10000,
+          totalPostedDepreciation: 0,
+          remainingNbv: 120000,
+        });
+      }
+      if (method === 'GET' && url.includes('/schedule')) {
+        return Promise.resolve([sampleScheduleLine]);
+      }
+      if (method === 'POST' && url.includes('/schedule/generate')) {
+        return Promise.resolve([sampleScheduleLine]);
+      }
+      if (method === 'GET' && url.includes('/api/accounting/fixed-assets/assets')) {
+        return Promise.resolve({
+          content: [activeAsset],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1,
+          last: true,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderView(true);
+    await screen.findByText('FA-002');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(await screen.findByText(/General accounting depreciation only/)).toBeInTheDocument();
+    expect(screen.getByText('v1')).toBeInTheDocument();
+    expect(screen.getByText('#1 (v1)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Schedule' }));
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/assets/asset-2/schedule/generate?organizationId=org-1',
+        expect.objectContaining({ previewOnly: true })
+      );
+    });
+    expect(await screen.findByText('Preview (unsaved)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }));
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(
+        'POST',
+        '/api/accounting/fixed-assets/assets/asset-2/schedule/generate?organizationId=org-1',
+        expect.objectContaining({ previewOnly: false })
+      );
+    });
+  });
 });

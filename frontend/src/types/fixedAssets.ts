@@ -167,3 +167,51 @@ export interface FixedAssetCapitalizationResponse {
   capitalizedAt?: string | null;
   idempotentReplay: boolean;
 }
+
+export type DepreciationScheduleStatus = 'PLANNED' | 'POSTED' | 'REVERSED' | 'SUPERSEDED';
+
+export interface DepreciationScheduleGenerateRequest {
+  endDate: string;
+  previewOnly: boolean;
+  method?: DepreciationMethod | null;
+  usefulLifeMonths?: number | null;
+  residualValue?: number | null;
+  wdvAnnualRate?: number | null;
+}
+
+export interface DepreciationScheduleLineResponse {
+  id?: string | null;
+  assetId: string;
+  scheduleVersion: number;
+  periodNumber: number;
+  periodYear: number;
+  periodMonth: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  openingNbv: number;
+  depreciationAmount: number;
+  closingAccumulatedDepreciation: number;
+  closingNbv: number;
+  calculationMethod: DepreciationMethod;
+  status: DepreciationScheduleStatus;
+  journalEntryId?: string | null;
+}
+
+export interface DepreciationScheduleSummaryResponse {
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  assetStatus: FixedAssetStatus;
+  method: DepreciationMethod;
+  usefulLifeMonths: number;
+  wdvAnnualRate?: number | null;
+  cost: number;
+  residualValue: number;
+  capitalizationDate?: string | null;
+  activeScheduleVersion: number;
+  plannedPeriodCount: number;
+  postedPeriodCount: number;
+  totalPlannedDepreciation: number;
+  totalPostedDepreciation: number;
+  remainingNbv: number;
+}
