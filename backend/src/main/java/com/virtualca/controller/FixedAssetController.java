@@ -1,0 +1,108 @@
+package com.virtualca.controller;
+
+import com.virtualca.dto.PaginatedResponse;
+import com.virtualca.dto.accounting.fixedassets.*;
+import com.virtualca.model.accounting.FixedAssetStatus;
+import com.virtualca.security.UserPrincipal;
+import com.virtualca.service.accounting.FixedAssetCategoryService;
+import com.virtualca.service.accounting.FixedAssetService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/accounting/fixed-assets")
+public class FixedAssetController {
+
+    private final FixedAssetCategoryService categoryService;
+    private final FixedAssetService assetService;
+
+    public FixedAssetController(FixedAssetCategoryService categoryService, FixedAssetService assetService) {
+        this.categoryService = categoryService;
+        this.assetService = assetService;
+    }
+
+    @GetMapping("/categories")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<FixedAssetCategoryResponse>> listCategories(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "activeOnly", defaultValue = "false") boolean activeOnly) {
+        return ResponseEntity.ok(categoryService.listCategories(orgId, activeOnly));
+    }
+
+    @PostMapping("/categories")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetCategoryResponse> createCategory(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetCategoryRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        FixedAssetCategoryResponse created = categoryService.createCategory(
+                orgId, request, principal.getId(), principal.getUsername());
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PutMapping("/categories/{id}")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetCategoryResponse> updateCategory(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetCategoryRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(categoryService.updateCategory(
+                orgId, id, request, principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/assets")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetResponse>> listAssets(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "categoryId", required = false) UUID categoryId,
+            @RequestParam(value = "status", required = false) FixedAssetStatus status,
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(assetService.listAssets(orgId, categoryId, status, search, page, size));
+    }
+
+    @GetMapping("/assets/{id}")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<FixedAssetResponse> getAsset(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(assetService.getAsset(orgId, id));
+    }
+
+    @PostMapping("/assets")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetResponse> createAsset(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        FixedAssetResponse created = assetService.createAsset(
+                orgId, request, principal.getId(), principal.getUsername());
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PutMapping("/assets/{id}")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FixedAssetResponse> updateAsset(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody FixedAssetRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(assetService.updateAsset(
+                orgId, id, request, principal.getId(), principal.getUsername()));
+    }
+}
