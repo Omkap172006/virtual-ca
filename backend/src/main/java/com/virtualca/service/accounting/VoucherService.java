@@ -36,6 +36,9 @@ public class VoucherService {
     @Autowired(required = false)
     private BankTransactionMatchRepository bankTransactionMatchRepository;
 
+    @Autowired(required = false)
+    private BankAdjustmentRepository bankAdjustmentRepository;
+
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
                           DoubleEntryAccountingEngine doubleEntryEngine,
@@ -465,6 +468,17 @@ public class VoucherService {
         original.setStatus("REVERSED");
         original.setReversedByVoucherId(savedReversal.getId());
         voucherRepository.save(original);
+
+        if (bankAdjustmentRepository != null) {
+            bankAdjustmentRepository.findByOrganizationIdAndVoucherIdAndStatus(
+                    organizationId, original.getId(), BankAdjustmentStatus.POSTED).ifPresent(adj -> {
+                adj.setStatus(BankAdjustmentStatus.REVERSED);
+                adj.setReversedBy(actorUserId);
+                adj.setReversedAt(OffsetDateTime.now());
+                adj.setReversalReason(reason != null && !reason.isBlank() ? reason.trim() : "Voucher reversed");
+                bankAdjustmentRepository.save(adj);
+            });
+        }
 
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "VOUCHER_REVERSED",
                 "Reversed voucher " + original.getVoucherNumber() + " with reversal voucher " + savedReversal.getVoucherNumber() +

@@ -214,3 +214,53 @@ export interface BankReconciliationResponse {
   finalizedAt?: string | null;
   items: BankReconciliationItemResponse[];
 }
+
+export type BankAdjustmentCategory = 'BANK_CHARGE' | 'BANK_INTEREST' | 'OTHER_DEBIT' | 'OTHER_CREDIT';
+export type BankAdjustmentStatus = 'POSTED' | 'REVERSED';
+
+export interface BankAdjustmentPreviewLineDto {
+  accountId?: string | null;
+  accountCode?: string | null;
+  accountName: string;
+  debitAmount: number;
+  creditAmount: number;
+  description?: string | null;
+}
+
+export interface BankAdjustmentPreviewResponse {
+  bankAccountId: string;
+  bankStatementTransactionId?: string | null;
+  transactionDate: string;
+  category: BankAdjustmentCategory;
+  direction: BankTransactionDirection;
+  amount: number;
+  remainingEligibleAmount: number;
+  narration: string;
+  lines: BankAdjustmentPreviewLineDto[];
+}
+
+export interface BankAdjustmentResponse {
+  id: string;
+  bankAccountId: string;
+  bankName?: string | null;
+  accountNumberMasked?: string | null;
+  bankStatementTransactionId?: string | null;
+  voucherId: string;
+  voucherNumber?: string | null;
+  journalEntryId: string;
+  category: BankAdjustmentCategory;
+  direction: BankTransactionDirection;
+  counterpartAccountId: string;
+  counterpartAccountCode?: string | null;
+  counterpartAccountName?: string | null;
+  transactionDate: string;
+  amount: number;
+  narration: string;
+  referenceNumber?: string | null;
+  status: BankAdjustmentStatus;
+  createdBy?: string | null;
+  createdAt?: string | null;
+  reversedBy?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+}

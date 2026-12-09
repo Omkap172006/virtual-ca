@@ -6,6 +6,7 @@ import { BankAccountResponse, BankAccountType } from '../../types/banking';
 import { BankStatementsView } from './BankStatementsView';
 import { BankMatchingView } from './BankMatchingView';
 import { BankReconciliationView } from './BankReconciliationView';
+import { BankAdjustmentsView } from './BankAdjustmentsView';
 
 interface BankAccountsViewProps {
   organizationId: string;
@@ -29,7 +30,7 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   const { request } = useApi();
 
   const [bankAccounts, setBankAccounts] = useState<BankAccountResponse[]>([]);
-  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements' | 'matching' | 'reconciliation'>('accounts');
+  const [bankingSubTab, setBankingSubTab] = useState<'accounts' | 'statements' | 'matching' | 'reconciliation' | 'adjustments'>('accounts');
   const [activeOnly, setActiveOnly] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -245,6 +246,21 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
         >
           {t('accounting.banking.brs.navTitle', 'Reconciliation (BRS)')}
         </button>
+        <button
+          type="button"
+          onClick={() => setBankingSubTab('adjustments')}
+          style={{
+            padding: '0.45rem 0.9rem',
+            borderRadius: '8px',
+            border: '1px solid #FF6600',
+            background: bankingSubTab === 'adjustments' ? '#FF6600' : '#FFFFFF',
+            color: bankingSubTab === 'adjustments' ? '#FFFFFF' : '#FF6600',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('accounting.banking.adjustments.navTitle', 'Bank Adjustments')}
+        </button>
       </div>
 
       {bankingSubTab === 'statements' ? (
@@ -267,6 +283,14 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
           currencySymbol={currencySymbol}
           canManage={canManage}
           bankAccounts={bankAccounts}
+        />
+      ) : bankingSubTab === 'adjustments' ? (
+        <BankAdjustmentsView
+          organizationId={organizationId}
+          currencySymbol={currencySymbol}
+          canManage={canManage}
+          bankAccounts={bankAccounts}
+          accounts={accounts}
         />
       ) : (
         <>
