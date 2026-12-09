@@ -34,6 +34,7 @@ import { FinancialYearView } from './accounting/FinancialYearView';
 import { CustomerSupplierView } from './accounting/CustomerSupplierView';
 import { ArApReportsView } from './accounting/ArApReportsView';
 import { ArApSettlementView } from './accounting/ArApSettlementView';
+import { BankAccountsView } from './accounting/BankAccountsView';
 
 export const Accounting: React.FC = () => {
   const { t } = useTranslation();
@@ -512,6 +513,12 @@ export const Accounting: React.FC = () => {
         >
           🤝 {t('accounting.nav.arApSettlement', 'AR/AP Settlements')}
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'banking' ? 'active' : ''}`}
+          onClick={() => setActiveTab('banking')}
+        >
+          🏦 {t('accounting.nav.banking', 'Banking')}
+        </button>
       </div>
 
       {/* Tab Panels */}
@@ -667,6 +674,15 @@ export const Accounting: React.FC = () => {
             canManage={canManageArAp}
             customers={customers}
             suppliers={suppliers}
+          />
+        )}
+
+        {activeTab === 'banking' && activeOrgId && (
+          <BankAccountsView
+            organizationId={activeOrgId}
+            currencySymbol={currencySymbol}
+            canManage={canManageArAp}
+            accounts={accounts}
           />
         )}
       </div>
