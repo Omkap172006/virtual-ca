@@ -42,6 +42,23 @@ public interface BankStatementTransactionRepository
             @Param("bankAccountId") UUID bankAccountId);
 
     @Query("""
+            SELECT COUNT(t),
+                   COALESCE(SUM(CASE WHEN t.direction = 'CREDIT' THEN t.amount ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN t.direction = 'DEBIT' THEN t.amount ELSE 0 END), 0),
+                   COALESCE(SUM(t.matchedAmount), 0)
+            FROM BankStatementTransaction t
+            WHERE t.organizationId = :orgId
+              AND t.bankAccountId = :bankAccountId
+              AND t.status <> 'IGNORED'
+              AND t.transactionDate BETWEEN :fromDate AND :toDate
+            """)
+    List<Object[]> summarizeActivityBetween(
+            @Param("orgId") UUID orgId,
+            @Param("bankAccountId") UUID bankAccountId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
             SELECT t.dedupHash FROM BankStatementTransaction t
             WHERE t.organizationId = :orgId
               AND t.bankAccountId = :bankAccountId

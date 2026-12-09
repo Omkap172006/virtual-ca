@@ -264,3 +264,23 @@ export interface BankAdjustmentResponse {
   reversedAt?: string | null;
   reversalReason?: string | null;
 }
+
+export interface BankAccountActivityReportResponse {
+  bankAccountId: string;
+  bankName: string;
+  accountNumberMasked: string;
+  ledgerAccountId: string;
+  ledgerAccountCode?: string | null;
+  ledgerAccountName?: string | null;
+  fromDate: string;
+  toDate: string;
+  openingBookBalance: number;
+  bookDebits: number;
+  bookCredits: number;
+  closingBookBalance: number;
+  statementTransactionCount: number;
+  statementCredits: number;
+  statementDebits: number;
+  matchedStatementAmount: number;
+  unmatchedStatementAmount: number;
+}

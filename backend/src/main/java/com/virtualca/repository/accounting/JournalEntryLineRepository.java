@@ -53,6 +53,16 @@ public interface JournalEntryLineRepository
             @Param("accountId") UUID accountId,
             @Param("asOfDate") LocalDate asOfDate);
 
+    @Query("SELECT COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND l.accountId = :accountId " +
+           "AND j.status IN ('POSTED', 'REVERSED') AND j.entryDate BETWEEN :fromDate AND :toDate")
+    List<Object[]> summarizePostedDebitsAndCreditsBetween(
+            @Param("orgId") UUID orgId,
+            @Param("accountId") UUID accountId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
     @Query("SELECT l FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND l.accountId = :accountId AND j.status IN ('POSTED', 'REVERSED') " +
            "AND j.entryDate BETWEEN :startDate AND :endDate " +

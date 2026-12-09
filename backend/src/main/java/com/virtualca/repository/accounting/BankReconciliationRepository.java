@@ -26,4 +26,7 @@ public interface BankReconciliationRepository extends JpaRepository<BankReconcil
 
     Page<BankReconciliation> findByOrganizationIdAndBankAccountIdOrderByAsOfDateDescCreatedAtDesc(
             UUID organizationId, UUID bankAccountId, Pageable pageable);
+
+    Page<BankReconciliation> findByOrganizationIdOrderByAsOfDateDescCreatedAtDesc(
+            UUID organizationId, Pageable pageable);
 }
