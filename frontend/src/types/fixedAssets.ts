@@ -347,3 +347,63 @@ export interface PaginatedDisposalResponse {
   totalPages: number;
   last: boolean;
 }
+
+export interface FixedAssetSummaryReportResponse {
+  fromDate?: string | null;
+  toDate?: string | null;
+  totalAssetCost: number;
+  totalAccumulatedDepreciation: number;
+  totalNetBookValue: number;
+  totalCount: number;
+  draftCount: number;
+  activeCount: number;
+  fullyDepreciatedCount: number;
+  disposedCount: number;
+  writtenOffCount: number;
+  periodDepreciationPosted: number;
+  periodDisposalProceeds: number;
+  periodDisposalGainLoss: number;
+}
+
+export interface FixedAssetDepreciationReportItem {
+  scheduleLineId: string;
+  assetId: string;
+  assetCode?: string | null;
+  assetName?: string | null;
+  categoryName?: string | null;
+  scheduleVersion: number;
+  periodNumber: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  method: DepreciationMethod;
+  scheduledAmount: number;
+  postedAmount: number;
+  closingAccumulatedDepreciation: number;
+  remainingBookValue: number;
+  status: DepreciationScheduleStatus;
+  journalEntryId?: string | null;
+  journalEntryNumber?: string | null;
+  postingDate?: string | null;
+}
+
+export interface FixedAssetMovementReportItem {
+  movementType: string;
+  transactionDate: string;
+  assetId: string;
+  assetCode?: string | null;
+  assetName?: string | null;
+  amount: number;
+  status: string;
+  journalEntryId?: string | null;
+  journalEntryNumber?: string | null;
+  description?: string | null;
+}
+
+export interface PaginatedReportResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}

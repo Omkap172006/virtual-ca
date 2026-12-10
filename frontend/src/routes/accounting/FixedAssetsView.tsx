@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import { ChartOfAccount, Supplier } from '../../types/accounting';
+import { FixedAssetReportsView } from './FixedAssetReportsView';
 import {
   CapitalizationSource,
   DepreciationMethod,
@@ -77,7 +78,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const { t } = useTranslation();
   const { request } = useApi();
 
-  const [subTab, setSubTab] = useState<'register' | 'categories' | 'disposals'>('register');
+  const [subTab, setSubTab] = useState<'register' | 'categories' | 'disposals' | 'reports'>('register');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -977,6 +978,22 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           }}
         >
           {t('accounting.fixedAssets.tabs.disposals')}
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${subTab === 'reports' ? 'active' : ''}`}
+          style={
+            subTab === 'reports'
+              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
+              : undefined
+          }
+          onClick={() => {
+            setSubTab('reports');
+            setError(null);
+            setSuccessMsg(null);
+          }}
+        >
+          {t('accounting.fixedAssets.tabs.reports')}
         </button>
       </div>
 
@@ -2168,6 +2185,15 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* REPORTS & EXPORTS SECTION */}
+      {subTab === 'reports' && (
+        <FixedAssetReportsView
+          organizationId={organizationId}
+          currencySymbol={currencySymbol}
+          categories={categories}
+        />
       )}
 
       {/* ASSET DISPOSAL MODAL */}

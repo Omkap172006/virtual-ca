@@ -2,17 +2,23 @@ package com.virtualca.controller;
 
 import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.accounting.fixedassets.*;
+import com.virtualca.model.accounting.DepreciationScheduleStatus;
 import com.virtualca.model.accounting.DisposalStatus;
 import com.virtualca.model.accounting.DisposalType;
 import com.virtualca.model.accounting.FixedAssetStatus;
 import com.virtualca.security.UserPrincipal;
+import com.virtualca.service.accounting.AccountingExportService.ExportFormat;
 import com.virtualca.service.accounting.FixedAssetCategoryService;
 import com.virtualca.service.accounting.FixedAssetDepreciationPostingService;
 import com.virtualca.service.accounting.FixedAssetDepreciationScheduleService;
 import com.virtualca.service.accounting.FixedAssetDisposalService;
+import com.virtualca.service.accounting.FixedAssetExportService;
+import com.virtualca.service.accounting.FixedAssetReportService;
 import com.virtualca.service.accounting.FixedAssetService;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,18 +38,24 @@ public class FixedAssetController {
     private final FixedAssetDepreciationScheduleService scheduleService;
     private final FixedAssetDepreciationPostingService postingService;
     private final FixedAssetDisposalService disposalService;
+    private final FixedAssetReportService reportService;
+    private final FixedAssetExportService exportService;
 
     public FixedAssetController(
             FixedAssetCategoryService categoryService,
             FixedAssetService assetService,
             FixedAssetDepreciationScheduleService scheduleService,
             FixedAssetDepreciationPostingService postingService,
-            FixedAssetDisposalService disposalService) {
+            FixedAssetDisposalService disposalService,
+            FixedAssetReportService reportService,
+            FixedAssetExportService exportService) {
         this.categoryService = categoryService;
         this.assetService = assetService;
         this.scheduleService = scheduleService;
         this.postingService = postingService;
         this.disposalService = disposalService;
+        this.reportService = reportService;
+        this.exportService = exportService;
     }
 
     @GetMapping("/categories")
@@ -284,5 +296,159 @@ public class FixedAssetController {
         return ResponseEntity.ok(disposalService.reverseDisposal(
                 orgId, disposalId, request != null ? request.getReason() : null,
                 principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/reports/summary")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<FixedAssetSummaryReportResponse> getSummaryReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return ResponseEntity.ok(reportService.getSummary(orgId, fromDate, toDate));
+    }
+
+    @GetMapping("/reports/register")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetResponse>> getRegisterReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "categoryId", required = false) UUID categoryId,
+            @RequestParam(value = "status", required = false) FixedAssetStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "sortBy", defaultValue = "assetCode") String sortBy,
+            @RequestParam(value = "sortDir", defaultValue = "asc") String sortDir,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getRegisterReport(
+                orgId, categoryId, status, fromDate, toDate, search, sortBy, sortDir, page, size));
+    }
+
+    @GetMapping("/reports/register/export")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<byte[]> exportRegisterReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "categoryId", required = false) UUID categoryId,
+            @RequestParam(value = "status", required = false) FixedAssetStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "sortBy", defaultValue = "assetCode") String sortBy,
+            @RequestParam(value = "sortDir", defaultValue = "asc") String sortDir,
+            @RequestParam(value = "format", defaultValue = "csv") String format) {
+        ExportFormat fmt = ExportFormat.from(format);
+        byte[] bytes = exportService.exportRegister(
+                orgId, categoryId, status, fromDate, toDate, search, sortBy, sortDir, fmt);
+        return buildExportResponse(bytes, "fixed_asset_register", fmt);
+    }
+
+    @GetMapping("/reports/depreciation")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetDepreciationReportItem>> getDepreciationReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "assetId", required = false) UUID assetId,
+            @RequestParam(value = "categoryId", required = false) UUID categoryId,
+            @RequestParam(value = "status", required = false) DepreciationScheduleStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getDepreciationReport(
+                orgId, assetId, categoryId, status, fromDate, toDate, page, size));
+    }
+
+    @GetMapping("/reports/depreciation/export")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<byte[]> exportDepreciationReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "assetId", required = false) UUID assetId,
+            @RequestParam(value = "categoryId", required = false) UUID categoryId,
+            @RequestParam(value = "status", required = false) DepreciationScheduleStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "format", defaultValue = "csv") String format) {
+        ExportFormat fmt = ExportFormat.from(format);
+        byte[] bytes = exportService.exportDepreciation(
+                orgId, assetId, categoryId, status, fromDate, toDate, fmt);
+        return buildExportResponse(bytes, "fixed_asset_depreciation", fmt);
+    }
+
+    @GetMapping("/reports/movements")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetMovementReportItem>> getMovementReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "assetId", required = false) UUID assetId,
+            @RequestParam(value = "movementType", required = false) String movementType,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getMovementReport(
+                orgId, assetId, movementType, fromDate, toDate, page, size));
+    }
+
+    @GetMapping("/reports/movements/export")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<byte[]> exportMovementReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "assetId", required = false) UUID assetId,
+            @RequestParam(value = "movementType", required = false) String movementType,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "format", defaultValue = "csv") String format) {
+        ExportFormat fmt = ExportFormat.from(format);
+        byte[] bytes = exportService.exportMovements(
+                orgId, assetId, movementType, fromDate, toDate, fmt);
+        return buildExportResponse(bytes, "fixed_asset_movements", fmt);
+    }
+
+    @GetMapping("/reports/disposals")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<PaginatedResponse<FixedAssetDisposalResponse>> getDisposalReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "disposalType", required = false) DisposalType disposalType,
+            @RequestParam(value = "status", required = false) DisposalStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.getDisposalReport(
+                orgId, disposalType, status, fromDate, toDate, page, size));
+    }
+
+    @GetMapping("/reports/disposals/export")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<byte[]> exportDisposalReport(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestParam(value = "disposalType", required = false) DisposalType disposalType,
+            @RequestParam(value = "status", required = false) DisposalStatus status,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "format", defaultValue = "csv") String format) {
+        ExportFormat fmt = ExportFormat.from(format);
+        byte[] bytes = exportService.exportDisposals(
+                orgId, disposalType, status, fromDate, toDate, fmt);
+        return buildExportResponse(bytes, "fixed_asset_disposals", fmt);
+    }
+
+    private ResponseEntity<byte[]> buildExportResponse(byte[] bytes, String baseName, ExportFormat fmt) {
+        MediaType mediaType = switch (fmt) {
+            case CSV -> MediaType.parseMediaType("text/csv; charset=UTF-8");
+            case XLSX -> MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            case PDF -> MediaType.APPLICATION_PDF;
+        };
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + baseName + "." + fmt.name().toLowerCase() + "\"")
+                .body(bytes);
     }
 }
