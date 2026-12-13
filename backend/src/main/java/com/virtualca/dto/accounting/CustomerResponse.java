@@ -19,6 +19,16 @@ public class CustomerResponse {
     private String shippingAddress;
     private String country;
     private String state;
+    private String addressLine1;
+    private String addressLine2;
+    private String city;
+    private String pincode;
+    private String stateCode;
+    private String shippingAddressLine1;
+    private String shippingAddressLine2;
+    private String shippingCity;
+    private String shippingPincode;
+    private String shippingStateCode;
     private String taxId;
     private String gstin;
     private String pan;
@@ -78,6 +88,26 @@ public class CustomerResponse {
     public void setCountry(String country) { this.country = country; }
     public String getState() { return state; }
     public void setState(String state) { this.state = state; }
+    public String getAddressLine1() { return addressLine1; }
+    public void setAddressLine1(String addressLine1) { this.addressLine1 = addressLine1; }
+    public String getAddressLine2() { return addressLine2; }
+    public void setAddressLine2(String addressLine2) { this.addressLine2 = addressLine2; }
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+    public String getPincode() { return pincode; }
+    public void setPincode(String pincode) { this.pincode = pincode; }
+    public String getStateCode() { return stateCode; }
+    public void setStateCode(String stateCode) { this.stateCode = stateCode; }
+    public String getShippingAddressLine1() { return shippingAddressLine1; }
+    public void setShippingAddressLine1(String shippingAddressLine1) { this.shippingAddressLine1 = shippingAddressLine1; }
+    public String getShippingAddressLine2() { return shippingAddressLine2; }
+    public void setShippingAddressLine2(String shippingAddressLine2) { this.shippingAddressLine2 = shippingAddressLine2; }
+    public String getShippingCity() { return shippingCity; }
+    public void setShippingCity(String shippingCity) { this.shippingCity = shippingCity; }
+    public String getShippingPincode() { return shippingPincode; }
+    public void setShippingPincode(String shippingPincode) { this.shippingPincode = shippingPincode; }
+    public String getShippingStateCode() { return shippingStateCode; }
+    public void setShippingStateCode(String shippingStateCode) { this.shippingStateCode = shippingStateCode; }
     public String getTaxId() { return taxId; }
     public void setTaxId(String taxId) { this.taxId = taxId; }
     public String getGstin() { return gstin != null ? gstin : taxId; }

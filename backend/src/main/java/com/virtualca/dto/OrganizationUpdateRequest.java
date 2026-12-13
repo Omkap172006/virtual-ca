@@ -26,6 +26,21 @@ public class OrganizationUpdateRequest {
     @Size(max = 500)
     private String businessAddress;
 
+    @Size(max = 255)
+    private String addressLine1;
+
+    @Size(max = 255)
+    private String addressLine2;
+
+    @Size(max = 100)
+    private String city;
+
+    @Size(max = 6)
+    private String pincode;
+
+    @Size(max = 2)
+    private String stateCode;
+
     @Email(message = "Contact email must be valid")
     private String contactEmail;
 
@@ -172,6 +187,46 @@ public class OrganizationUpdateRequest {
 
     public void setBusinessAddress(String businessAddress) {
         this.businessAddress = businessAddress;
+    }
+
+    public String getAddressLine1() {
+        return addressLine1;
+    }
+
+    public void setAddressLine1(String addressLine1) {
+        this.addressLine1 = addressLine1;
+    }
+
+    public String getAddressLine2() {
+        return addressLine2;
+    }
+
+    public void setAddressLine2(String addressLine2) {
+        this.addressLine2 = addressLine2;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void setCity(String city) {
+        this.city = city;
+    }
+
+    public String getPincode() {
+        return pincode;
+    }
+
+    public void setPincode(String pincode) {
+        this.pincode = pincode;
+    }
+
+    public String getStateCode() {
+        return stateCode;
+    }
+
+    public void setStateCode(String stateCode) {
+        this.stateCode = stateCode;
     }
 
     public String getContactEmail() {

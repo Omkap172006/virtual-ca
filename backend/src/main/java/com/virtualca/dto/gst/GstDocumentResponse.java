@@ -52,6 +52,16 @@ public class GstDocumentResponse {
     private GstSettlementStatus settlementStatus;
     private String creditLimitWarning;
     private String notes;
+    private String dispatchFromAddressLine1;
+    private String dispatchFromAddressLine2;
+    private String dispatchFromCity;
+    private String dispatchFromPincode;
+    private String dispatchFromStateCode;
+    private String shipToAddressLine1;
+    private String shipToAddressLine2;
+    private String shipToCity;
+    private String shipToPincode;
+    private String shipToStateCode;
     private OffsetDateTime postedAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -123,6 +133,26 @@ public class GstDocumentResponse {
     public void setGrandTotal(BigDecimal grandTotal) { this.grandTotal = grandTotal; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+    public String getDispatchFromAddressLine1() { return dispatchFromAddressLine1; }
+    public void setDispatchFromAddressLine1(String dispatchFromAddressLine1) { this.dispatchFromAddressLine1 = dispatchFromAddressLine1; }
+    public String getDispatchFromAddressLine2() { return dispatchFromAddressLine2; }
+    public void setDispatchFromAddressLine2(String dispatchFromAddressLine2) { this.dispatchFromAddressLine2 = dispatchFromAddressLine2; }
+    public String getDispatchFromCity() { return dispatchFromCity; }
+    public void setDispatchFromCity(String dispatchFromCity) { this.dispatchFromCity = dispatchFromCity; }
+    public String getDispatchFromPincode() { return dispatchFromPincode; }
+    public void setDispatchFromPincode(String dispatchFromPincode) { this.dispatchFromPincode = dispatchFromPincode; }
+    public String getDispatchFromStateCode() { return dispatchFromStateCode; }
+    public void setDispatchFromStateCode(String dispatchFromStateCode) { this.dispatchFromStateCode = dispatchFromStateCode; }
+    public String getShipToAddressLine1() { return shipToAddressLine1; }
+    public void setShipToAddressLine1(String shipToAddressLine1) { this.shipToAddressLine1 = shipToAddressLine1; }
+    public String getShipToAddressLine2() { return shipToAddressLine2; }
+    public void setShipToAddressLine2(String shipToAddressLine2) { this.shipToAddressLine2 = shipToAddressLine2; }
+    public String getShipToCity() { return shipToCity; }
+    public void setShipToCity(String shipToCity) { this.shipToCity = shipToCity; }
+    public String getShipToPincode() { return shipToPincode; }
+    public void setShipToPincode(String shipToPincode) { this.shipToPincode = shipToPincode; }
+    public String getShipToStateCode() { return shipToStateCode; }
+    public void setShipToStateCode(String shipToStateCode) { this.shipToStateCode = shipToStateCode; }
     public OffsetDateTime getPostedAt() { return postedAt; }
     public void setPostedAt(OffsetDateTime postedAt) { this.postedAt = postedAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

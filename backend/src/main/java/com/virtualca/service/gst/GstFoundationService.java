@@ -100,6 +100,11 @@ public class GstFoundationService {
         settings.setLegalName(request.getLegalName().trim());
         settings.setTradeName(trimToNull(request.getTradeName()));
         settings.setStateCode(stateCode);
+        settings.setAddressLine1(trimToNull(request.getAddressLine1()));
+        settings.setAddressLine2(trimToNull(request.getAddressLine2()));
+        settings.setCity(trimToNull(request.getCity()));
+        settings.setPincode(IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "GST settings PIN code"));
         settings.setRegistrationType(request.getRegistrationType());
         settings.setEffectiveFrom(request.getEffectiveFrom());
         settings.setFilingFrequency(request.getFilingFrequency() != null
@@ -328,6 +333,10 @@ public class GstFoundationService {
         r.setLegalName(s.getLegalName());
         r.setTradeName(s.getTradeName());
         r.setStateCode(s.getStateCode());
+        r.setAddressLine1(s.getAddressLine1());
+        r.setAddressLine2(s.getAddressLine2());
+        r.setCity(s.getCity());
+        r.setPincode(s.getPincode());
         r.setRegistrationType(s.getRegistrationType());
         r.setEffectiveFrom(s.getEffectiveFrom());
         r.setFilingFrequency(s.getFilingFrequency());

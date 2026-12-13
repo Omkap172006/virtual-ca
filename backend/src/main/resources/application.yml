@@ -29,3 +29,9 @@ logging:
 jwt:
   secret: ${JWT_SECRET:change_this_secret_key_for_development_environment_only_12345}
   expirationMs: ${JWT_EXPIRATION_MS:86400000}
+
+app:
+  encryption:
+    key: ${APP_ENCRYPTION_KEY:}
+    key-version: ${APP_ENCRYPTION_KEY_VERSION:v1}
+    required: ${APP_ENCRYPTION_REQUIRED:false}

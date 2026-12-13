@@ -165,6 +165,16 @@ public class CustomerSupplierService {
         validateNonNegative(request.getCreditLimit(), "Credit limit");
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
         validateUniqueCustomerIdentifiers(organizationId, request.getEmail(), request.getGstin(), null);
+        String custPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "Customer PIN code");
+        String custStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getStateCode(), "Customer");
+        com.virtualca.service.gst.IndianAddressValidator.validateStateCodeMatchesGstinIfBothPresent(
+                custStateCode, request.getGstin(), "Customer");
+        String custShipPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getShippingPincode(), "Customer shipping PIN code");
+        String custShipStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getShippingStateCode(), "Customer shipping");
 
         UUID receivableAccId = resolveReceivableAccount(organizationId, request.getReceivableAccountId());
 
@@ -191,6 +201,16 @@ public class CustomerSupplierService {
                 .receivableAccountId(receivableAccId)
                 .isActive(true)
                 .build();
+        customer.setAddressLine1(trimToNull(request.getAddressLine1()));
+        customer.setAddressLine2(trimToNull(request.getAddressLine2()));
+        customer.setCity(trimToNull(request.getCity()));
+        customer.setPincode(custPincode);
+        customer.setStateCode(custStateCode);
+        customer.setShippingAddressLine1(trimToNull(request.getShippingAddressLine1()));
+        customer.setShippingAddressLine2(trimToNull(request.getShippingAddressLine2()));
+        customer.setShippingCity(trimToNull(request.getShippingCity()));
+        customer.setShippingPincode(custShipPincode);
+        customer.setShippingStateCode(custShipStateCode);
 
         Customer saved = customerRepository.save(customer);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "CUSTOMER_CREATED",
@@ -220,6 +240,16 @@ public class CustomerSupplierService {
         validateNonNegative(request.getCreditLimit(), "Credit limit");
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
         validateUniqueCustomerIdentifiers(organizationId, request.getEmail(), request.getGstin(), customerId);
+        String custPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "Customer PIN code");
+        String custStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getStateCode(), "Customer");
+        com.virtualca.service.gst.IndianAddressValidator.validateStateCodeMatchesGstinIfBothPresent(
+                custStateCode, request.getGstin(), "Customer");
+        String custShipPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getShippingPincode(), "Customer shipping PIN code");
+        String custShipStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getShippingStateCode(), "Customer shipping");
 
         if (request.getReceivableAccountId() != null) {
             UUID validAccId = resolveReceivableAccount(organizationId, request.getReceivableAccountId());
@@ -238,6 +268,16 @@ public class CustomerSupplierService {
             customer.setCountry(request.getCountry().trim());
         }
         customer.setState(trimToNull(request.getState()));
+        customer.setAddressLine1(trimToNull(request.getAddressLine1()));
+        customer.setAddressLine2(trimToNull(request.getAddressLine2()));
+        customer.setCity(trimToNull(request.getCity()));
+        customer.setPincode(custPincode);
+        customer.setStateCode(custStateCode);
+        customer.setShippingAddressLine1(trimToNull(request.getShippingAddressLine1()));
+        customer.setShippingAddressLine2(trimToNull(request.getShippingAddressLine2()));
+        customer.setShippingCity(trimToNull(request.getShippingCity()));
+        customer.setShippingPincode(custShipPincode);
+        customer.setShippingStateCode(custShipStateCode);
         customer.setTaxId(request.getGstin() != null ? trimToNull(request.getGstin()) : trimToNull(request.getTaxId()));
         customer.setGstin(request.getGstin() != null && !request.getGstin().isBlank() ? request.getGstin().trim().toUpperCase() : null);
         customer.setPan(request.getPan() != null && !request.getPan().isBlank() ? request.getPan().trim().toUpperCase() : null);
@@ -357,6 +397,12 @@ public class CustomerSupplierService {
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
         String normalizedUdyam = validateAndNormalizeUdyam(request.isMsme(), request.getMsmeUdyamNumber());
         validateUniqueSupplierIdentifiers(organizationId, request.getEmail(), request.getGstin(), null);
+        String suppPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "Supplier PIN code");
+        String suppStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getStateCode(), "Supplier");
+        com.virtualca.service.gst.IndianAddressValidator.validateStateCodeMatchesGstinIfBothPresent(
+                suppStateCode, request.getGstin(), "Supplier");
 
         UUID payableAccId = resolvePayableAccount(organizationId, request.getPayableAccountId());
 
@@ -382,6 +428,11 @@ public class CustomerSupplierService {
                 .build();
         supplier.setMsme(request.isMsme());
         supplier.setMsmeUdyamNumber(normalizedUdyam);
+        supplier.setAddressLine1(trimToNull(request.getAddressLine1()));
+        supplier.setAddressLine2(trimToNull(request.getAddressLine2()));
+        supplier.setCity(trimToNull(request.getCity()));
+        supplier.setPincode(suppPincode);
+        supplier.setStateCode(suppStateCode);
 
         Supplier saved = supplierRepository.save(supplier);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "SUPPLIER_CREATED",
@@ -411,6 +462,12 @@ public class CustomerSupplierService {
         validateNonNegative(request.getOpeningBalance(), "Opening balance");
         String normalizedUdyam = validateAndNormalizeUdyam(request.isMsme(), request.getMsmeUdyamNumber());
         validateUniqueSupplierIdentifiers(organizationId, request.getEmail(), request.getGstin(), supplierId);
+        String suppPincode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "Supplier PIN code");
+        String suppStateCode = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getStateCode(), "Supplier");
+        com.virtualca.service.gst.IndianAddressValidator.validateStateCodeMatchesGstinIfBothPresent(
+                suppStateCode, request.getGstin(), "Supplier");
 
         if (request.getPayableAccountId() != null) {
             UUID validAccId = resolvePayableAccount(organizationId, request.getPayableAccountId());
@@ -427,6 +484,11 @@ public class CustomerSupplierService {
             supplier.setCountry(request.getCountry().trim());
         }
         supplier.setState(trimToNull(request.getState()));
+        supplier.setAddressLine1(trimToNull(request.getAddressLine1()));
+        supplier.setAddressLine2(trimToNull(request.getAddressLine2()));
+        supplier.setCity(trimToNull(request.getCity()));
+        supplier.setPincode(suppPincode);
+        supplier.setStateCode(suppStateCode);
         supplier.setTaxId(request.getGstin() != null ? trimToNull(request.getGstin()) : trimToNull(request.getTaxId()));
         supplier.setGstin(request.getGstin() != null && !request.getGstin().isBlank() ? request.getGstin().trim().toUpperCase() : null);
         supplier.setPan(request.getPan() != null && !request.getPan().isBlank() ? request.getPan().trim().toUpperCase() : null);
@@ -439,6 +501,11 @@ public class CustomerSupplierService {
         supplier.setPaymentTerms(trimToNull(request.getPaymentTerms()));
         supplier.setMsme(request.isMsme());
         supplier.setMsmeUdyamNumber(normalizedUdyam);
+        supplier.setAddressLine1(trimToNull(request.getAddressLine1()));
+        supplier.setAddressLine2(trimToNull(request.getAddressLine2()));
+        supplier.setCity(trimToNull(request.getCity()));
+        supplier.setPincode(suppPincode);
+        supplier.setStateCode(suppStateCode);
 
         Supplier saved = supplierRepository.save(supplier);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "SUPPLIER_UPDATED",
@@ -870,6 +937,16 @@ public class CustomerSupplierService {
         resp.setShippingAddress(c.getShippingAddress());
         resp.setCountry(c.getCountry());
         resp.setState(c.getState());
+        resp.setAddressLine1(c.getAddressLine1());
+        resp.setAddressLine2(c.getAddressLine2());
+        resp.setCity(c.getCity());
+        resp.setPincode(c.getPincode());
+        resp.setStateCode(c.getStateCode());
+        resp.setShippingAddressLine1(c.getShippingAddressLine1());
+        resp.setShippingAddressLine2(c.getShippingAddressLine2());
+        resp.setShippingCity(c.getShippingCity());
+        resp.setShippingPincode(c.getShippingPincode());
+        resp.setShippingStateCode(c.getShippingStateCode());
         resp.setGstin(c.getGstin());
         resp.setPan(c.getPan());
         resp.setCurrency(c.getCurrency());
@@ -916,6 +993,11 @@ public class CustomerSupplierService {
         resp.setContactPerson(s.getContactPerson());
         resp.setCountry(s.getCountry());
         resp.setState(s.getState());
+        resp.setAddressLine1(s.getAddressLine1());
+        resp.setAddressLine2(s.getAddressLine2());
+        resp.setCity(s.getCity());
+        resp.setPincode(s.getPincode());
+        resp.setStateCode(s.getStateCode());
         resp.setGstin(s.getGstin());
         resp.setPan(s.getPan());
         resp.setCurrency(s.getCurrency());

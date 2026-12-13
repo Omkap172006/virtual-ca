@@ -137,6 +137,16 @@ public class OrganizationService {
         org.setInterfaceLanguage(request.getInterfaceLanguage());
         org.setCurrency(request.getCurrency());
         org.setBusinessAddress(request.getBusinessAddress());
+        org.setAddressLine1(com.virtualca.service.gst.IndianAddressValidator.trimToNull(request.getAddressLine1()));
+        org.setAddressLine2(com.virtualca.service.gst.IndianAddressValidator.trimToNull(request.getAddressLine2()));
+        org.setCity(com.virtualca.service.gst.IndianAddressValidator.trimToNull(request.getCity()));
+        org.setPincode(com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidatePincode(
+                request.getPincode(), "Organization PIN code"));
+        String normalizedOrgState = com.virtualca.service.gst.IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getStateCode(), "Organization");
+        com.virtualca.service.gst.IndianAddressValidator.validateStateCodeMatchesGstinIfBothPresent(
+                normalizedOrgState, request.getTaxId(), "Organization");
+        org.setStateCode(normalizedOrgState);
         org.setContactEmail(request.getContactEmail());
         org.setContactNumber(request.getContactNumber());
         org.setTaxId(request.getTaxId());
@@ -371,7 +381,7 @@ public class OrganizationService {
     }
 
     private OrganizationResponse mapToResponse(Organization org) {
-        return OrganizationResponse.builder()
+        OrganizationResponse resp = OrganizationResponse.builder()
                 .id(org.getId())
                 .businessName(org.getBusinessName())
                 .businessCategory(org.getBusinessCategory())
@@ -386,5 +396,11 @@ public class OrganizationService {
                 .createdAt(org.getCreatedAt())
                 .updatedAt(org.getUpdatedAt())
                 .build();
+        resp.setAddressLine1(org.getAddressLine1());
+        resp.setAddressLine2(org.getAddressLine2());
+        resp.setCity(org.getCity());
+        resp.setPincode(org.getPincode());
+        resp.setStateCode(org.getStateCode());
+        return resp;
     }
 }

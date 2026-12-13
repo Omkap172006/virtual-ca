@@ -274,6 +274,7 @@ public class GstDocumentService {
         doc.setFinancialYearId(fyId);
         doc.setAccountingPeriodId(periodId);
         doc.setNotes(request.getNotes());
+        applyAddressOverrides(doc, request);
         doc.setCreatedBy(actorUserId);
 
         applyCalculatedTotalsAndLines(doc, calc);
@@ -327,6 +328,7 @@ public class GstDocumentService {
         doc.setFinancialYearId(periodService.findFinancialYearIdForDate(organizationId, request.getDocumentDate()).orElse(null));
         doc.setAccountingPeriodId(periodService.findPeriodIdForDate(organizationId, request.getDocumentDate()).orElse(null));
         doc.setNotes(request.getNotes());
+        applyAddressOverrides(doc, request);
 
         doc.clearLines();
         applyCalculatedTotalsAndLines(doc, calc);
@@ -938,6 +940,16 @@ public class GstDocumentService {
         r.setOutstandingAmount(doc.getOutstandingAmount());
         r.setSettlementStatus(doc.getSettlementStatus());
         r.setNotes(doc.getNotes());
+        r.setDispatchFromAddressLine1(doc.getDispatchFromAddressLine1());
+        r.setDispatchFromAddressLine2(doc.getDispatchFromAddressLine2());
+        r.setDispatchFromCity(doc.getDispatchFromCity());
+        r.setDispatchFromPincode(doc.getDispatchFromPincode());
+        r.setDispatchFromStateCode(doc.getDispatchFromStateCode());
+        r.setShipToAddressLine1(doc.getShipToAddressLine1());
+        r.setShipToAddressLine2(doc.getShipToAddressLine2());
+        r.setShipToCity(doc.getShipToCity());
+        r.setShipToPincode(doc.getShipToPincode());
+        r.setShipToStateCode(doc.getShipToStateCode());
         r.setPostedAt(doc.getPostedAt());
         r.setCreatedAt(doc.getCreatedAt());
         r.setUpdatedAt(doc.getUpdatedAt());
@@ -947,6 +959,23 @@ public class GstDocumentService {
             r.setLines(lines.stream().map(this::toLineResponse).toList());
         }
         return r;
+    }
+
+    private void applyAddressOverrides(GstDocument doc, GstDocumentRequest request) {
+        doc.setDispatchFromAddressLine1(IndianAddressValidator.trimToNull(request.getDispatchFromAddressLine1()));
+        doc.setDispatchFromAddressLine2(IndianAddressValidator.trimToNull(request.getDispatchFromAddressLine2()));
+        doc.setDispatchFromCity(IndianAddressValidator.trimToNull(request.getDispatchFromCity()));
+        doc.setDispatchFromPincode(IndianAddressValidator.normalizeAndValidatePincode(
+                request.getDispatchFromPincode(), "Dispatch-from PIN code"));
+        doc.setDispatchFromStateCode(IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getDispatchFromStateCode(), "Dispatch-from"));
+        doc.setShipToAddressLine1(IndianAddressValidator.trimToNull(request.getShipToAddressLine1()));
+        doc.setShipToAddressLine2(IndianAddressValidator.trimToNull(request.getShipToAddressLine2()));
+        doc.setShipToCity(IndianAddressValidator.trimToNull(request.getShipToCity()));
+        doc.setShipToPincode(IndianAddressValidator.normalizeAndValidatePincode(
+                request.getShipToPincode(), "Ship-to PIN code"));
+        doc.setShipToStateCode(IndianAddressValidator.normalizeAndValidateStateCode(
+                request.getShipToStateCode(), "Ship-to"));
     }
 
     private void initializeSettlementOnPost(GstDocument doc) {

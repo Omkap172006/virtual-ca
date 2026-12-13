@@ -1,0 +1,273 @@
+package com.virtualca.service.gst.compliance;
+
+import com.virtualca.model.gst.GstComplianceOutcome;
+import com.virtualca.service.gst.compliance.GspSpiModels.*;
+import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.HexFormat;
+import java.util.Map;
+
+/**
+ * Deterministic, offline-safe mock GSP client for automated tests and local development.
+ * Never makes external network requests and never echoes plaintext secrets.
+ */
+@Component
+public class MockGspClient implements GspClient {
+
+    public static final String PROVIDER_CODE = "MOCK";
+
+    @Override
+    public String getProviderCode() {
+        return PROVIDER_CODE;
+    }
+
+    @Override
+    public boolean isSimulated() {
+        return true;
+    }
+
+    @Override
+    public GspOperationResult testAuthentication(GspAuthContext context) {
+        String redactedReq = "{\"gstin\":\"" + safe(context.gstin()) + "\",\"environment\":\""
+                + context.environment() + "\",\"providerCode\":\"" + safe(context.providerCode())
+                + "\",\"credentialsRedacted\":true}";
+
+        if (containsMarker(context.clientId(), "FAIL") || containsMarker(context.apiUsername(), "FAIL")) {
+            return new GspOperationResult(
+                    GstComplianceOutcome.FAILURE,
+                    true,
+                    401,
+                    "MOCK_AUTH_FAILED",
+                    "Simulated mock authentication failure (no live GSTN/GSP call made)",
+                    null,
+                    OffsetDateTime.now(ZoneOffset.UTC),
+                    redactedReq,
+                    "{\"simulated\":true,\"status\":\"FAILED\",\"errorCode\":\"MOCK_AUTH_FAILED\"}",
+                    Map.of("simulated", true)
+            );
+        }
+        if (containsMarker(context.clientId(), "TIMEOUT") || containsMarker(context.apiUsername(), "TIMEOUT")) {
+            return new GspOperationResult(
+                    GstComplianceOutcome.UNKNOWN,
+                    true,
+                    504,
+                    "MOCK_TIMEOUT",
+                    "Simulated mock authentication timeout (outcome unknown)",
+                    null,
+                    OffsetDateTime.now(ZoneOffset.UTC),
+                    redactedReq,
+                    "{\"simulated\":true,\"status\":\"UNKNOWN\",\"errorCode\":\"MOCK_TIMEOUT\"}",
+                    Map.of("simulated", true)
+            );
+        }
+
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated mock authentication succeeded (no live GSTN/GSP call made)",
+                "MOCK-AUTH-" + shortHash(context.organizationId() + ":" + context.gstin()),
+                OffsetDateTime.now(ZoneOffset.UTC),
+                redactedReq,
+                "{\"simulated\":true,\"status\":\"SUCCESS\"}",
+                Map.of("simulated", true)
+        );
+    }
+
+    @Override
+    public GspOperationResult generateIrn(GspAuthContext context, GspIrnGenerateRequest request) {
+        String ref = request.documentNumber() != null ? request.documentNumber() : String.valueOf(request.documentId());
+        if (containsMarker(ref, "TIMEOUT")) {
+            return simulatedTimeout("GENERATE_IRN", ref);
+        }
+        if (containsMarker(ref, "FAIL")) {
+            return simulatedFailure("MOCK_IRN_REJECTED", "Simulated IRP validation rejection", ref);
+        }
+        String mockIrn = "MOCK-IRN-" + shortHash(context.gstin() + ":" + ref);
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated IRN generated (mock mode)",
+                mockIrn,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"documentNumber\":\"" + safe(ref) + "\",\"simulated\":true}",
+                "{\"simulated\":true,\"irn\":\"" + mockIrn + "\"}",
+                Map.of("simulated", true, "irn", mockIrn)
+        );
+    }
+
+    @Override
+    public GspOperationResult cancelIrn(GspAuthContext context, GspIrnCancelRequest request) {
+        if (containsMarker(request.irn(), "FAIL")) {
+            return simulatedFailure("MOCK_IRN_CANCEL_FAILED", "Simulated IRN cancellation failure", request.irn());
+        }
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated IRN cancelled (mock mode)",
+                request.irn(),
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"irn\":\"" + safe(request.irn()) + "\",\"reason\":\"" + safe(request.cancelReasonCode()) + "\"}",
+                "{\"simulated\":true,\"cancelled\":true}",
+                Map.of("simulated", true)
+        );
+    }
+
+    @Override
+    public GspOperationResult getIrnStatus(GspAuthContext context, String irnOrDocRef) {
+        if (containsMarker(irnOrDocRef, "FAIL")) {
+            return simulatedFailure("MOCK_IRN_NOT_FOUND", "Simulated IRN not found", irnOrDocRef);
+        }
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated IRN status retrieved (mock mode)",
+                irnOrDocRef,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ref\":\"" + safe(irnOrDocRef) + "\"}",
+                "{\"simulated\":true,\"status\":\"ACTIVE\"}",
+                Map.of("simulated", true, "status", "ACTIVE")
+        );
+    }
+
+    @Override
+    public GspOperationResult generateEwayBill(GspAuthContext context, GspEwbGenerateRequest request) {
+        String ref = request.documentNumber() != null ? request.documentNumber() : String.valueOf(request.documentId());
+        if (containsMarker(ref, "TIMEOUT")) {
+            return simulatedTimeout("GENERATE_EWB", ref);
+        }
+        if (containsMarker(ref, "FAIL")) {
+            return simulatedFailure("MOCK_EWB_REJECTED", "Simulated E-Way Bill validation failure", ref);
+        }
+        String mockEwb = "MOCK-EWB-" + shortHash(context.gstin() + ":EWB:" + ref);
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated E-Way Bill generated (mock mode)",
+                mockEwb,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"documentNumber\":\"" + safe(ref) + "\",\"simulated\":true}",
+                "{\"simulated\":true,\"ewbNo\":\"" + mockEwb + "\"}",
+                Map.of("simulated", true, "ewbNo", mockEwb)
+        );
+    }
+
+    @Override
+    public GspOperationResult updateEwayBillVehicle(GspAuthContext context, GspEwbVehicleUpdateRequest request) {
+        if (containsMarker(request.vehicleNo(), "FAIL")) {
+            return simulatedFailure("MOCK_EWB_UPDATE_FAILED", "Simulated EWB vehicle update failure", request.ewbNo());
+        }
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated EWB Part-B vehicle updated (mock mode)",
+                request.ewbNo(),
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\",\"vehicleNo\":\"" + safe(request.vehicleNo()) + "\"}",
+                "{\"simulated\":true,\"updated\":true}",
+                Map.of("simulated", true)
+        );
+    }
+
+    @Override
+    public GspOperationResult extendEwayBill(GspAuthContext context, GspEwbExtendRequest request) {
+        if (containsMarker(request.ewbNo(), "FAIL")) {
+            return simulatedFailure("MOCK_EWB_EXTEND_FAILED", "Simulated EWB extension failure", request.ewbNo());
+        }
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated EWB validity extended (mock mode)",
+                request.ewbNo(),
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\",\"remainingDistanceKm\":" + request.remainingDistanceKm() + "}",
+                "{\"simulated\":true,\"extended\":true}",
+                Map.of("simulated", true)
+        );
+    }
+
+    @Override
+    public GspOperationResult cancelEwayBill(GspAuthContext context, GspEwbCancelRequest request) {
+        if (containsMarker(request.ewbNo(), "FAIL")) {
+            return simulatedFailure("MOCK_EWB_CANCEL_FAILED", "Simulated EWB cancellation failure", request.ewbNo());
+        }
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated EWB cancelled (mock mode)",
+                request.ewbNo(),
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\"}",
+                "{\"simulated\":true,\"cancelled\":true}",
+                Map.of("simulated", true)
+        );
+    }
+
+    private static GspOperationResult simulatedFailure(String errorCode, String message, String ref) {
+        return new GspOperationResult(
+                GstComplianceOutcome.FAILURE,
+                true,
+                400,
+                errorCode,
+                message,
+                null,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ref\":\"" + safe(ref) + "\",\"simulated\":true}",
+                "{\"simulated\":true,\"errorCode\":\"" + errorCode + "\"}",
+                Map.of("simulated", true)
+        );
+    }
+
+    private static GspOperationResult simulatedTimeout(String operation, String ref) {
+        return new GspOperationResult(
+                GstComplianceOutcome.UNKNOWN,
+                true,
+                504,
+                "MOCK_TIMEOUT",
+                "Simulated timeout during " + operation + " (outcome unknown; reconcile via status API)",
+                null,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ref\":\"" + safe(ref) + "\",\"simulated\":true}",
+                "{\"simulated\":true,\"outcome\":\"UNKNOWN\"}",
+                Map.of("simulated", true)
+        );
+    }
+
+    private static boolean containsMarker(String value, String marker) {
+        return value != null && value.toUpperCase().contains(marker);
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value.replace("\"", "'");
+    }
+
+    private static String shortHash(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 16).toUpperCase();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+}

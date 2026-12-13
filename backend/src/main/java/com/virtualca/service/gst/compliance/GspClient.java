@@ -1,0 +1,29 @@
+package com.virtualca.service.gst.compliance;
+
+import com.virtualca.service.gst.compliance.GspSpiModels.*;
+
+/**
+ * Service Provider Interface (SPI) for GST Suvidha Provider (GSP) / NIC IRP & EWB integrations.
+ */
+public interface GspClient {
+
+    String getProviderCode();
+
+    boolean isSimulated();
+
+    GspOperationResult testAuthentication(GspAuthContext context);
+
+    GspOperationResult generateIrn(GspAuthContext context, GspIrnGenerateRequest request);
+
+    GspOperationResult cancelIrn(GspAuthContext context, GspIrnCancelRequest request);
+
+    GspOperationResult getIrnStatus(GspAuthContext context, String irnOrDocRef);
+
+    GspOperationResult generateEwayBill(GspAuthContext context, GspEwbGenerateRequest request);
+
+    GspOperationResult updateEwayBillVehicle(GspAuthContext context, GspEwbVehicleUpdateRequest request);
+
+    GspOperationResult extendEwayBill(GspAuthContext context, GspEwbExtendRequest request);
+
+    GspOperationResult cancelEwayBill(GspAuthContext context, GspEwbCancelRequest request);
+}
