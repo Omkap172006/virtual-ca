@@ -61,6 +61,9 @@ public class GstDocumentService {
     @Autowired(required = false)
     private com.virtualca.repository.accounting.ArApAllocationRepository arApAllocationRepository;
 
+    @Autowired(required = false)
+    private com.virtualca.repository.gst.GstEInvoiceRepository gstEInvoiceRepository;
+
     public GstDocumentService(GstDocumentRepository documentRepository,
                               GstDocumentLineRepository lineRepository,
                               GstDocumentSequenceRepository sequenceRepository,
@@ -455,6 +458,15 @@ public class GstDocumentService {
                         organizationId, original.getId(), com.virtualca.model.accounting.ArApAllocationStatus.ACTIVE))) {
             throw new IllegalStateException(
                     "Cannot reverse GST document while active AR/AP allocations depend on it; reverse active allocations first");
+        }
+        if (gstEInvoiceRepository != null
+                && gstEInvoiceRepository.existsByOrganizationIdAndDocumentIdAndStatusIn(
+                        organizationId,
+                        original.getId(),
+                        List.of(GstEInvoiceStatus.PENDING, GstEInvoiceStatus.GENERATED,
+                                GstEInvoiceStatus.UNKNOWN, GstEInvoiceStatus.CANCEL_PENDING))) {
+            throw new IllegalStateException(
+                    "Cannot reverse GST document while an active or pending E-Invoice exists; cancel the IRN first");
         }
 
         LocalDate reversalDate = LocalDate.now();

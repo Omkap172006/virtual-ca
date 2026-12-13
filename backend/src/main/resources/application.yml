@@ -35,3 +35,8 @@ app:
     key: ${APP_ENCRYPTION_KEY:}
     key-version: ${APP_ENCRYPTION_KEY_VERSION:v1}
     required: ${APP_ENCRYPTION_REQUIRED:false}
+  gst:
+    einvoice:
+      require-buyer-gstin: ${GST_EINVOICE_REQUIRE_BUYER_GSTIN:true}
+      cancellation-window-hours: ${GST_EINVOICE_CANCEL_WINDOW_HOURS:24}
+      reporting-window-days: ${GST_EINVOICE_REPORTING_WINDOW_DAYS:0}

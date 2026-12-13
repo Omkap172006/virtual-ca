@@ -90,6 +90,10 @@ public class MockGspClient implements GspClient {
             return simulatedFailure("MOCK_IRN_REJECTED", "Simulated IRP validation rejection", ref);
         }
         String mockIrn = "MOCK-IRN-" + shortHash(context.gstin() + ":" + ref);
+        String mockAckNo = "MOCK-ACK-" + shortHash(mockIrn).substring(0, 12);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        String mockSignedInvoice = "{\"simulated\":true,\"irn\":\"" + mockIrn + "\",\"docNo\":\"" + safe(ref) + "\"}";
+        String mockSignedQr = "MOCK_QR|" + context.gstin() + "|" + ref + "|" + mockIrn;
         return new GspOperationResult(
                 GstComplianceOutcome.SUCCESS,
                 true,
@@ -97,16 +101,26 @@ public class MockGspClient implements GspClient {
                 null,
                 "Simulated IRN generated (mock mode)",
                 mockIrn,
-                OffsetDateTime.now(ZoneOffset.UTC),
+                now,
                 "{\"documentNumber\":\"" + safe(ref) + "\",\"simulated\":true}",
-                "{\"simulated\":true,\"irn\":\"" + mockIrn + "\"}",
-                Map.of("simulated", true, "irn", mockIrn)
+                "{\"simulated\":true,\"irn\":\"" + mockIrn + "\",\"ackNo\":\"" + mockAckNo + "\"}",
+                Map.of(
+                        "simulated", true,
+                        "irn", mockIrn,
+                        "ackNo", mockAckNo,
+                        "ackDate", now.toString(),
+                        "signedInvoice", mockSignedInvoice,
+                        "signedQrCode", mockSignedQr
+                )
         );
     }
 
     @Override
     public GspOperationResult cancelIrn(GspAuthContext context, GspIrnCancelRequest request) {
-        if (containsMarker(request.irn(), "FAIL")) {
+        if (containsMarker(request.cancelRemark(), "TIMEOUT")) {
+            return simulatedTimeout("CANCEL_IRN", request.irn());
+        }
+        if (containsMarker(request.irn(), "FAIL") || containsMarker(request.cancelRemark(), "FAIL")) {
             return simulatedFailure("MOCK_IRN_CANCEL_FAILED", "Simulated IRN cancellation failure", request.irn());
         }
         return new GspOperationResult(
@@ -119,26 +133,40 @@ public class MockGspClient implements GspClient {
                 OffsetDateTime.now(ZoneOffset.UTC),
                 "{\"irn\":\"" + safe(request.irn()) + "\",\"reason\":\"" + safe(request.cancelReasonCode()) + "\"}",
                 "{\"simulated\":true,\"cancelled\":true}",
-                Map.of("simulated", true)
+                Map.of("simulated", true, "status", "CANCELLED")
         );
     }
 
     @Override
     public GspOperationResult getIrnStatus(GspAuthContext context, String irnOrDocRef) {
-        if (containsMarker(irnOrDocRef, "FAIL")) {
+        if (containsMarker(irnOrDocRef, "FAIL") && !containsMarker(irnOrDocRef, "RECONCILE")) {
             return simulatedFailure("MOCK_IRN_NOT_FOUND", "Simulated IRN not found", irnOrDocRef);
         }
+        String resolvedIrn = irnOrDocRef != null && irnOrDocRef.startsWith("MOCK-IRN-")
+                ? irnOrDocRef
+                : "MOCK-IRN-" + shortHash(context.gstin() + ":" + irnOrDocRef);
+        String mockAckNo = "MOCK-ACK-" + shortHash(resolvedIrn).substring(0, 12);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        String status = containsMarker(irnOrDocRef, "CANCELLED") ? "CANCELLED" : "ACTIVE";
         return new GspOperationResult(
                 GstComplianceOutcome.SUCCESS,
                 true,
                 200,
                 null,
                 "Simulated IRN status retrieved (mock mode)",
-                irnOrDocRef,
-                OffsetDateTime.now(ZoneOffset.UTC),
+                resolvedIrn,
+                now,
                 "{\"ref\":\"" + safe(irnOrDocRef) + "\"}",
-                "{\"simulated\":true,\"status\":\"ACTIVE\"}",
-                Map.of("simulated", true, "status", "ACTIVE")
+                "{\"simulated\":true,\"status\":\"" + status + "\",\"irn\":\"" + resolvedIrn + "\"}",
+                Map.of(
+                        "simulated", true,
+                        "status", status,
+                        "irn", resolvedIrn,
+                        "ackNo", mockAckNo,
+                        "ackDate", now.toString(),
+                        "signedInvoice", "{\"simulated\":true,\"irn\":\"" + resolvedIrn + "\"}",
+                        "signedQrCode", "MOCK_QR|" + context.gstin() + "|" + resolvedIrn
+                )
         );
     }
 
