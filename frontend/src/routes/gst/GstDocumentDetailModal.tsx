@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GstDocumentResponse } from '../../types/gst';
+import { useAuth } from '../../context/AuthContext';
+import { useEInvoiceApi } from '../../hooks/useEInvoiceApi';
+import { GstDocumentResponse, GstEInvoiceResponse } from '../../types/gst';
 
 interface GstDocumentDetailModalProps {
   document: GstDocumentResponse;
@@ -26,9 +28,36 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
   onSelectOriginalDocument,
 }) => {
   const { t } = useTranslation();
+  const { activeOrgId } = useAuth();
+  const { getEInvoice } = useEInvoiceApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+  const [eInvoice, setEInvoice] = useState<GstEInvoiceResponse | null>(null);
+
+  const isSalesEligible =
+    doc.status === 'POSTED' &&
+    (doc.documentType === 'SALES_INVOICE' ||
+      doc.documentType === 'SALES_CREDIT_NOTE' ||
+      doc.documentType === 'SALES_DEBIT_NOTE');
+
+  useEffect(() => {
+    let active = true;
+    if (!activeOrgId || !isSalesEligible) {
+      setEInvoice(null);
+      return;
+    }
+    getEInvoice(activeOrgId, doc.id)
+      .then((res) => {
+        if (active) setEInvoice(res);
+      })
+      .catch(() => {
+        if (active) setEInvoice(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeOrgId, doc.id, getEInvoice, isSalesEligible]);
 
   const handleAction = async (fn: () => Promise<void>) => {
     setError(null);
@@ -81,6 +110,13 @@ export const GstDocumentDetailModal: React.FC<GstDocumentDetailModalProps> = ({
         )}
         {doc.cogsJournalEntryId && (
           <div><strong>{t('gstDocs.cogsJournalRef', 'COGS Journal ID')}:</strong> <code>{doc.cogsJournalEntryId}</code></div>
+        )}
+        {eInvoice && (
+          <div>
+            <strong>{t('einvoice.details.heading', 'E-Invoice')}:</strong>{' '}
+            <span>{t(`einvoice.status.${eInvoice.status}`, eInvoice.status)}</span>
+            {eInvoice.irn ? <> (<code>{eInvoice.irn}</code>)</> : null}
+          </div>
         )}
         {doc.originalDocumentId && (
           <div>

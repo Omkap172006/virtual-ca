@@ -686,3 +686,107 @@ export interface GstGlReconciliationResponse {
   lines: GstGlReconciliationLine[];
   allMatched: boolean;
 }
+
+export type GstComplianceEnvironment = 'MOCK' | 'SANDBOX' | 'PRODUCTION';
+
+export type GstEInvoiceStatus =
+  | 'NOT_GENERATED'
+  | 'PENDING'
+  | 'GENERATED'
+  | 'FAILED'
+  | 'UNKNOWN'
+  | 'CANCEL_PENDING'
+  | 'CANCELLED';
+
+export type GstComplianceOperationType =
+  | 'AUTH_TEST'
+  | 'GENERATE_IRN'
+  | 'CANCEL_IRN'
+  | 'GET_IRN'
+  | 'GENERATE_EWB'
+  | 'GENERATE_EWB_BY_IRN'
+  | 'UPDATE_EWB_VEHICLE'
+  | 'UPDATE_EWB_TRANSPORTER'
+  | 'EXTEND_EWB'
+  | 'GET_EWB'
+  | 'CANCEL_EWB';
+
+export type GstEInvoiceAttemptOutcome = 'PENDING' | 'SUCCESS' | 'FAILURE' | 'UNKNOWN';
+
+export interface GstComplianceConfigResponse {
+  id: string;
+  organizationId: string;
+  gstin: string;
+  environment: GstComplianceEnvironment;
+  providerCode: string;
+  clientId?: string | null;
+  hasClientSecret: boolean;
+  maskedApiUsername?: string | null;
+  hasApiPassword: boolean;
+  hasCredentials: boolean;
+  einvoiceEnabled: boolean;
+  ewayBillEnabled: boolean;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface GstEInvoiceGenerateRequest {
+  complianceConfigId?: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEInvoiceCancelRequest {
+  cancelReasonCode: string;
+  cancelRemark: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEInvoiceResponse {
+  id: string;
+  organizationId: string;
+  complianceConfigId: string;
+  documentId: string;
+  documentType: GstDocumentType;
+  documentNumber: string;
+  documentDate: string;
+  sellerGstin: string;
+  buyerGstin?: string | null;
+  providerCode: string;
+  environment: GstComplianceEnvironment;
+  status: GstEInvoiceStatus;
+  irn?: string | null;
+  ackNo?: string | null;
+  ackDate?: string | null;
+  signedInvoice?: string | null;
+  signedQrCode?: string | null;
+  attemptCount: number;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+  cancelReasonCode?: string | null;
+  cancelRemark?: string | null;
+  cancelledAt?: string | null;
+  simulated: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface GstEInvoiceAttemptResponse {
+  id: string;
+  operationType: GstComplianceOperationType;
+  idempotencyKey?: string | null;
+  providerCode: string;
+  environment: GstComplianceEnvironment;
+  outcome: GstEInvoiceAttemptOutcome;
+  simulated: boolean;
+  httpStatus?: number | null;
+  irn?: string | null;
+  ackNo?: string | null;
+  ackDate?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  redactedRequest?: string | null;
+  redactedResponse?: string | null;
+  actorEmail?: string | null;
+  createdAt?: string;
+}
