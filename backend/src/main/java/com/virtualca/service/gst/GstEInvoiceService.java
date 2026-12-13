@@ -55,11 +55,19 @@ public class GstEInvoiceService {
             return toResponse(prep.eInvoice());
         }
 
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.generateIrn(
-                prep.authContext(),
-                new GspIrnGenerateRequest(documentId, prep.eInvoice().getDocumentNumber(), prep.payloadSummary())
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.generateIrn(
+                    prep.authContext(),
+                    new GspIrnGenerateRequest(documentId, prep.eInvoice().getDocumentNumber(), prep.payloadSummary())
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeGeneration(
+                    organizationId, documentId, prep.attempt().getId(),
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
 
         GstEInvoice updated = txHelper.completeGeneration(
                 organizationId, documentId, prep.attempt().getId(), result, actorUserId, actorEmail);
@@ -72,8 +80,16 @@ public class GstEInvoiceService {
                                            String actorEmail) {
         PreparedOperation prep = txHelper.prepareStatusCheck(organizationId, documentId, actorUserId, actorEmail);
 
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.getIrnStatus(prep.authContext(), prep.payloadSummary());
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.getIrnStatus(prep.authContext(), prep.payloadSummary());
+        } catch (RuntimeException ex) {
+            txHelper.completeStatusCheck(
+                    organizationId, documentId, prep.attempt().getId(),
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
 
         GstEInvoice updated = txHelper.completeStatusCheck(
                 organizationId, documentId, prep.attempt().getId(), result, actorUserId, actorEmail);
@@ -90,16 +106,24 @@ public class GstEInvoiceService {
             return toResponse(prep.eInvoice());
         }
 
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.cancelIrn(
-                prep.authContext(),
-                new GspIrnCancelRequest(
-                        documentId,
-                        prep.eInvoice().getIrn(),
-                        request.getCancelReasonCode().trim(),
-                        request.getCancelRemark().trim()
-                )
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.cancelIrn(
+                    prep.authContext(),
+                    new GspIrnCancelRequest(
+                            documentId,
+                            prep.eInvoice().getIrn(),
+                            request.getCancelReasonCode().trim(),
+                            request.getCancelRemark().trim()
+                    )
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeCancellation(
+                    organizationId, documentId, prep.attempt().getId(),
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
 
         GstEInvoice updated = txHelper.completeCancellation(
                 organizationId, documentId, prep.attempt().getId(), result, actorUserId, actorEmail);
@@ -123,6 +147,24 @@ public class GstEInvoiceService {
                 .stream()
                 .map(this::toAttemptResponse)
                 .toList();
+    }
+
+    private static GspOperationResult providerExceptionResult(String errorCode, RuntimeException ex) {
+        String msg = ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : ex.getClass().getSimpleName();
+        return new GspOperationResult(
+                com.virtualca.model.gst.GstComplianceOutcome.UNKNOWN,
+                true,
+                502,
+                errorCode,
+                msg,
+                null,
+                java.time.OffsetDateTime.now(),
+                null,
+                null,
+                java.util.Map.of()
+        );
     }
 
     private GstEInvoiceResponse toResponse(GstEInvoice e) {

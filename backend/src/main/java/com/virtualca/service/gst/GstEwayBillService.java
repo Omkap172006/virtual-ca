@@ -68,11 +68,19 @@ public class GstEwayBillService {
         if (prep.replay()) {
             return toResponse(prep.ewb());
         }
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.generateEwayBill(
-                prep.authContext(),
-                new GspEwbGenerateRequest(documentId, prep.ewb().getDocumentNumber(), prep.irn(), prep.payloadSummary())
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.generateEwayBill(
+                    prep.authContext(),
+                    new GspEwbGenerateRequest(documentId, prep.ewb().getDocumentNumber(), prep.irn(), prep.payloadSummary())
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeGeneration(
+                    organizationId, documentId, prep.attempt().getId(), byIrn,
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeGeneration(
                 organizationId, documentId, prep.attempt().getId(), byIrn, result, actorUserId, actorEmail));
     }
@@ -86,18 +94,26 @@ public class GstEwayBillService {
         if (prep.replay()) {
             return toResponse(prep.ewb());
         }
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.updateEwayBillVehicle(
-                prep.authContext(),
-                new GspEwbVehicleUpdateRequest(
-                        documentId,
-                        prep.ewb().getEwbNo(),
-                        prep.payloadSummary(),
-                        request.getTransMode().name(),
-                        request.getReasonCode().trim(),
-                        request.getReasonRemark().trim()
-                )
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.updateEwayBillVehicle(
+                    prep.authContext(),
+                    new GspEwbVehicleUpdateRequest(
+                            documentId,
+                            prep.ewb().getEwbNo(),
+                            prep.payloadSummary(),
+                            request.getTransMode().name(),
+                            request.getReasonCode().trim(),
+                            request.getReasonRemark().trim()
+                    )
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeVehicleUpdate(
+                    organizationId, documentId, prep.attempt().getId(), request,
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeVehicleUpdate(
                 organizationId, documentId, prep.attempt().getId(), request, result, actorUserId, actorEmail));
     }
@@ -111,16 +127,24 @@ public class GstEwayBillService {
         if (prep.replay()) {
             return toResponse(prep.ewb());
         }
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.updateEwayBillTransporter(
-                prep.authContext(),
-                new GspEwbTransporterUpdateRequest(
-                        documentId,
-                        prep.ewb().getEwbNo(),
-                        prep.payloadSummary(),
-                        request.getTransporterName()
-                )
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.updateEwayBillTransporter(
+                    prep.authContext(),
+                    new GspEwbTransporterUpdateRequest(
+                            documentId,
+                            prep.ewb().getEwbNo(),
+                            prep.payloadSummary(),
+                            request.getTransporterName()
+                    )
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeTransporterUpdate(
+                    organizationId, documentId, prep.attempt().getId(), request,
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeTransporterUpdate(
                 organizationId, documentId, prep.attempt().getId(), request, result, actorUserId, actorEmail));
     }
@@ -134,17 +158,25 @@ public class GstEwayBillService {
         if (prep.replay()) {
             return toResponse(prep.ewb());
         }
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.extendEwayBill(
-                prep.authContext(),
-                new GspEwbExtendRequest(
-                        documentId,
-                        prep.ewb().getEwbNo(),
-                        request.getRemainingDistanceKm(),
-                        request.getReasonCode().trim(),
-                        request.getReasonRemark().trim()
-                )
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.extendEwayBill(
+                    prep.authContext(),
+                    new GspEwbExtendRequest(
+                            documentId,
+                            prep.ewb().getEwbNo(),
+                            request.getRemainingDistanceKm(),
+                            request.getReasonCode().trim(),
+                            request.getReasonRemark().trim()
+                    )
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeExtension(
+                    organizationId, documentId, prep.attempt().getId(), request,
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeExtension(
                 organizationId, documentId, prep.attempt().getId(), request, result, actorUserId, actorEmail));
     }
@@ -154,8 +186,16 @@ public class GstEwayBillService {
                                            UUID actorUserId,
                                            String actorEmail) {
         PreparedEwbOp prep = txHelper.prepareStatusCheck(organizationId, documentId, actorUserId, actorEmail);
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.getEwayBillStatus(prep.authContext(), prep.payloadSummary());
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.getEwayBillStatus(prep.authContext(), prep.payloadSummary());
+        } catch (RuntimeException ex) {
+            txHelper.completeStatusCheck(
+                    organizationId, documentId, prep.attempt().getId(),
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeStatusCheck(
                 organizationId, documentId, prep.attempt().getId(), result, actorUserId, actorEmail));
     }
@@ -169,16 +209,24 @@ public class GstEwayBillService {
         if (prep.replay()) {
             return toResponse(prep.ewb());
         }
-        GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
-        GspOperationResult result = client.cancelEwayBill(
-                prep.authContext(),
-                new GspEwbCancelRequest(
-                        documentId,
-                        prep.ewb().getEwbNo(),
-                        request.getCancelReasonCode().trim(),
-                        request.getCancelRemark().trim()
-                )
-        );
+        GspOperationResult result;
+        try {
+            GspClient client = providerFactory.getClient(prep.config().getProviderCode(), prep.config().getEnvironment());
+            result = client.cancelEwayBill(
+                    prep.authContext(),
+                    new GspEwbCancelRequest(
+                            documentId,
+                            prep.ewb().getEwbNo(),
+                            request.getCancelReasonCode().trim(),
+                            request.getCancelRemark().trim()
+                    )
+            );
+        } catch (RuntimeException ex) {
+            txHelper.completeCancellation(
+                    organizationId, documentId, prep.attempt().getId(),
+                    providerExceptionResult("PROVIDER_ERROR", ex), actorUserId, actorEmail);
+            throw ex;
+        }
         return toResponse(txHelper.completeCancellation(
                 organizationId, documentId, prep.attempt().getId(), result, actorUserId, actorEmail));
     }
@@ -200,6 +248,24 @@ public class GstEwayBillService {
                 .stream()
                 .map(this::toAttemptResponse)
                 .toList();
+    }
+
+    private static GspOperationResult providerExceptionResult(String errorCode, RuntimeException ex) {
+        String msg = ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : ex.getClass().getSimpleName();
+        return new GspOperationResult(
+                com.virtualca.model.gst.GstComplianceOutcome.UNKNOWN,
+                true,
+                502,
+                errorCode,
+                msg,
+                null,
+                java.time.OffsetDateTime.now(),
+                null,
+                null,
+                java.util.Map.of()
+        );
     }
 
     private GstEwayBillResponse toResponse(GstEwayBill e) {

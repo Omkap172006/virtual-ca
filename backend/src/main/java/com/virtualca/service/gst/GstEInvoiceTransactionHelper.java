@@ -187,7 +187,11 @@ public class GstEInvoiceTransactionHelper {
         GstEInvoice eInvoice = eInvoiceRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice record not found"));
         GstEInvoiceAttempt attempt = attemptRepository.findById(attemptId)
+                .filter(a -> a.getOrganizationId().equals(organizationId) && a.getDocumentId().equals(documentId))
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice attempt not found"));
+        if (attempt.getOutcome() != GstEInvoiceAttemptOutcome.PENDING) {
+            return eInvoice;
+        }
 
         attempt.setHttpStatus(result.httpStatus());
         attempt.setSimulated(result.simulated());
@@ -200,6 +204,19 @@ public class GstEInvoiceTransactionHelper {
             case SUCCESS -> {
                 Map<String, Object> meta = result.metadata() != null ? result.metadata() : Map.of();
                 String irn = stringMeta(meta, "irn", result.referenceId());
+                if (irn == null || irn.isBlank()) {
+                    eInvoice.setStatus(GstEInvoiceStatus.FAILED);
+                    eInvoice.setLastErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                    eInvoice.setLastErrorMessage("Provider returned SUCCESS without a valid IRN");
+                    attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
+                    attempt.setErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                    attempt.setErrorMessage("Provider returned SUCCESS without a valid IRN");
+
+                    auditLogService.logEvent(organizationId, actorUserId, actorEmail, "E_INVOICE_GENERATION_FAILED",
+                            "E-Invoice generation failed for " + eInvoice.getDocumentNumber()
+                                    + " (MALFORMED_PROVIDER_RESPONSE)");
+                    break;
+                }
                 String ackNo = stringMeta(meta, "ackNo", null);
                 OffsetDateTime ackDate = parseDateMeta(meta.get("ackDate"), result.timestamp());
                 String signedInv = stringMeta(meta, "signedInvoice", null);
@@ -307,7 +324,11 @@ public class GstEInvoiceTransactionHelper {
         GstEInvoice eInvoice = eInvoiceRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice record not found"));
         GstEInvoiceAttempt attempt = attemptRepository.findById(attemptId)
+                .filter(a -> a.getOrganizationId().equals(organizationId) && a.getDocumentId().equals(documentId))
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice attempt not found"));
+        if (attempt.getOutcome() != GstEInvoiceAttemptOutcome.PENDING) {
+            return eInvoice;
+        }
 
         attempt.setHttpStatus(result.httpStatus());
         attempt.setSimulated(result.simulated());
@@ -328,25 +349,35 @@ public class GstEInvoiceTransactionHelper {
             attempt.setAckNo(ackNo);
             attempt.setAckDate(ackDate);
 
-            // Reconcile UNKNOWN or confirm existing state without overwriting a valid IRN
+            // Reconcile UNKNOWN or confirm existing state without overwriting a valid IRN or CANCELLED state
             if (eInvoice.getStatus() == GstEInvoiceStatus.UNKNOWN) {
                 if ("CANCELLED".equalsIgnoreCase(remoteStatus)) {
                     eInvoice.setStatus(GstEInvoiceStatus.CANCELLED);
-                    eInvoice.setCancelledAt(OffsetDateTime.now());
-                } else {
-                    eInvoice.setStatus(GstEInvoiceStatus.GENERATED);
-                    if (eInvoice.getIrn() == null) eInvoice.setIrn(irn);
-                    if (eInvoice.getAckNo() == null) eInvoice.setAckNo(ackNo);
-                    if (eInvoice.getAckDate() == null) eInvoice.setAckDate(ackDate);
-                    if (eInvoice.getSignedInvoice() == null) {
-                        eInvoice.setSignedInvoice(stringMeta(meta, "signedInvoice", null));
+                    if (eInvoice.getCancelledAt() == null) {
+                        eInvoice.setCancelledAt(OffsetDateTime.now());
                     }
-                    if (eInvoice.getSignedQrCode() == null) {
-                        eInvoice.setSignedQrCode(stringMeta(meta, "signedQrCode", null));
+                    eInvoice.setLastErrorCode(null);
+                    eInvoice.setLastErrorMessage(null);
+                } else {
+                    String resolvedIrn = (eInvoice.getIrn() != null && !eInvoice.getIrn().isBlank()) ? eInvoice.getIrn() : irn;
+                    if (resolvedIrn == null || resolvedIrn.isBlank()) {
+                        eInvoice.setLastErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                        eInvoice.setLastErrorMessage("Provider status check returned ACTIVE without an IRN");
+                    } else {
+                        eInvoice.setStatus(GstEInvoiceStatus.GENERATED);
+                        if (eInvoice.getIrn() == null || eInvoice.getIrn().isBlank()) eInvoice.setIrn(resolvedIrn);
+                        if (eInvoice.getAckNo() == null) eInvoice.setAckNo(ackNo);
+                        if (eInvoice.getAckDate() == null) eInvoice.setAckDate(ackDate);
+                        if (eInvoice.getSignedInvoice() == null) {
+                            eInvoice.setSignedInvoice(stringMeta(meta, "signedInvoice", null));
+                        }
+                        if (eInvoice.getSignedQrCode() == null) {
+                            eInvoice.setSignedQrCode(stringMeta(meta, "signedQrCode", null));
+                        }
+                        eInvoice.setLastErrorCode(null);
+                        eInvoice.setLastErrorMessage(null);
                     }
                 }
-                eInvoice.setLastErrorCode(null);
-                eInvoice.setLastErrorMessage(null);
             } else if (eInvoice.getStatus() == GstEInvoiceStatus.GENERATED && "CANCELLED".equalsIgnoreCase(remoteStatus)) {
                 eInvoice.setStatus(GstEInvoiceStatus.CANCELLED);
                 if (eInvoice.getCancelledAt() == null) eInvoice.setCancelledAt(OffsetDateTime.now());
@@ -354,7 +385,12 @@ public class GstEInvoiceTransactionHelper {
         } else if (result.outcome() == GstComplianceOutcome.FAILURE) {
             attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
             if (eInvoice.getStatus() == GstEInvoiceStatus.UNKNOWN) {
-                eInvoice.setStatus(GstEInvoiceStatus.FAILED);
+                if (eInvoice.getIrn() != null && !eInvoice.getIrn().isBlank()) {
+                    // Preserve already-confirmed IRN instead of allowing duplicate regeneration
+                    eInvoice.setStatus(GstEInvoiceStatus.GENERATED);
+                } else {
+                    eInvoice.setStatus(GstEInvoiceStatus.FAILED);
+                }
                 eInvoice.setLastErrorCode(result.errorCode());
                 eInvoice.setLastErrorMessage(result.message());
             }
@@ -472,7 +508,11 @@ public class GstEInvoiceTransactionHelper {
         GstEInvoice eInvoice = eInvoiceRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice record not found"));
         GstEInvoiceAttempt attempt = attemptRepository.findById(attemptId)
+                .filter(a -> a.getOrganizationId().equals(organizationId) && a.getDocumentId().equals(documentId))
                 .orElseThrow(() -> new ResourceNotFoundException("E-Invoice attempt not found"));
+        if (attempt.getOutcome() != GstEInvoiceAttemptOutcome.PENDING) {
+            return eInvoice;
+        }
 
         attempt.setHttpStatus(result.httpStatus());
         attempt.setSimulated(result.simulated());

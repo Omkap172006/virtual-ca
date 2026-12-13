@@ -209,8 +209,10 @@ public class GstEwayBillTransactionHelper {
                                           String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill record not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
 
         applyAttemptResult(attempt, result);
 
@@ -218,16 +220,28 @@ public class GstEwayBillTransactionHelper {
             case SUCCESS -> {
                 Map<String, Object> meta = result.metadata() != null ? result.metadata() : Map.of();
                 String ewbNo = stringMeta(meta, "ewbNo", result.referenceId());
+                if (ewbNo == null || ewbNo.isBlank()) {
+                    ewb.setStatus(GstEwayBillStatus.FAILED);
+                    ewb.setLastErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                    ewb.setLastErrorMessage("Provider returned SUCCESS without a valid E-Way Bill number");
+                    attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
+                    attempt.setErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                    attempt.setErrorMessage("Provider returned SUCCESS without a valid E-Way Bill number");
+
+                    auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EWAY_BILL_GENERATION_FAILED",
+                            "E-Way Bill generation failed for " + ewb.getDocumentNumber()
+                                    + " (MALFORMED_PROVIDER_RESPONSE)");
+                    break;
+                }
                 OffsetDateTime genAt = parseDateMeta(meta.get("ewbDate"), result.timestamp() != null ? result.timestamp() : OffsetDateTime.now());
                 OffsetDateTime validUpto = parseDateMeta(meta.get("validUpto"), null);
-                boolean hasPartB = ewb.getVehicleNo() != null || (ewb.getTransDocNo() != null && ewb.getTransMode() != null);
 
                 ewb.setEwbNo(ewbNo);
                 ewb.setGeneratedAt(genAt);
                 ewb.setValidFrom(genAt);
                 ewb.setValidUntil(validUpto);
                 ewb.setEstimatedValidUntil(validator.estimateValidUntil(genAt, ewb.getDistanceKm(), ewb.getVehicleType()));
-                ewb.setStatus(hasPartB ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+                ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
                 ewb.setLastErrorCode(null);
                 ewb.setLastErrorMessage(null);
 
@@ -317,8 +331,10 @@ public class GstEwayBillTransactionHelper {
                                              String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
         applyAttemptResult(attempt, result);
 
         if (result.outcome() == GstComplianceOutcome.SUCCESS) {
@@ -335,7 +351,7 @@ public class GstEwayBillTransactionHelper {
             auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EWAY_BILL_VEHICLE_UPDATED",
                     "Updated vehicle to " + ewb.getVehicleNo() + " on E-Way Bill " + ewb.getEwbNo());
         } else if (result.outcome() == GstComplianceOutcome.FAILURE) {
-            ewb.setStatus(ewb.getVehicleNo() != null ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+            ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
             ewb.setLastErrorCode(result.errorCode());
             ewb.setLastErrorMessage(result.message());
             attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
@@ -406,14 +422,16 @@ public class GstEwayBillTransactionHelper {
                                                  String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
         applyAttemptResult(attempt, result);
 
         if (result.outcome() == GstComplianceOutcome.SUCCESS) {
             ewb.setTransporterId(GstinValidator.validateAndNormalize(req.getTransporterId()));
             if (req.getTransporterName() != null) ewb.setTransporterName(trimToNull(req.getTransporterName()));
-            ewb.setStatus(ewb.getVehicleNo() != null ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+            ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
             ewb.setLastErrorCode(null);
             ewb.setLastErrorMessage(null);
             attempt.setOutcome(GstEInvoiceAttemptOutcome.SUCCESS);
@@ -421,7 +439,7 @@ public class GstEwayBillTransactionHelper {
             auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EWAY_BILL_TRANSPORTER_UPDATED",
                     "Updated transporter to " + ewb.getTransporterId() + " on E-Way Bill " + ewb.getEwbNo());
         } else if (result.outcome() == GstComplianceOutcome.FAILURE) {
-            ewb.setStatus(ewb.getVehicleNo() != null ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+            ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
             ewb.setLastErrorCode(result.errorCode());
             ewb.setLastErrorMessage(result.message());
             attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
@@ -491,8 +509,10 @@ public class GstEwayBillTransactionHelper {
                                          String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
         applyAttemptResult(attempt, result);
 
         if (result.outcome() == GstComplianceOutcome.SUCCESS) {
@@ -520,7 +540,7 @@ public class GstEwayBillTransactionHelper {
             auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EWAY_BILL_EXTENDED",
                     "Extended E-Way Bill " + ewb.getEwbNo() + " until " + newValidUpto);
         } else if (result.outcome() == GstComplianceOutcome.FAILURE) {
-            ewb.setStatus(GstEwayBillStatus.ACTIVE);
+            ewb.setStatus(restorePreOpStatus(ewb));
             ewb.setLastErrorCode(result.errorCode());
             ewb.setLastErrorMessage(result.message());
             attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
@@ -581,8 +601,10 @@ public class GstEwayBillTransactionHelper {
                                            String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
         applyAttemptResult(attempt, result);
 
         if (result.outcome() == GstComplianceOutcome.SUCCESS) {
@@ -599,28 +621,46 @@ public class GstEwayBillTransactionHelper {
                 if ("CANCELLED".equalsIgnoreCase(remoteStatus)) {
                     ewb.setStatus(GstEwayBillStatus.CANCELLED);
                     if (ewb.getCancelledAt() == null) ewb.setCancelledAt(OffsetDateTime.now());
+                    ewb.setLastErrorCode(null);
+                    ewb.setLastErrorMessage(null);
                 } else if ("EXPIRED".equalsIgnoreCase(remoteStatus)) {
                     ewb.setStatus(GstEwayBillStatus.EXPIRED);
+                    ewb.setLastErrorCode(null);
+                    ewb.setLastErrorMessage(null);
                 } else {
-                    if (ewb.getEwbNo() == null) ewb.setEwbNo(ewbNo);
-                    if (ewb.getGeneratedAt() == null) {
-                        ewb.setGeneratedAt(parseDateMeta(meta.get("ewbDate"), OffsetDateTime.now()));
+                    String resolvedEwbNo = (ewb.getEwbNo() != null && !ewb.getEwbNo().isBlank()) ? ewb.getEwbNo() : ewbNo;
+                    if (resolvedEwbNo == null || resolvedEwbNo.isBlank()) {
+                        ewb.setLastErrorCode("MALFORMED_PROVIDER_RESPONSE");
+                        ewb.setLastErrorMessage("Provider status check returned ACTIVE without an E-Way Bill number");
+                    } else {
+                        if (ewb.getEwbNo() == null || ewb.getEwbNo().isBlank()) ewb.setEwbNo(resolvedEwbNo);
+                        if (ewb.getGeneratedAt() == null) {
+                            ewb.setGeneratedAt(parseDateMeta(meta.get("ewbDate"), OffsetDateTime.now()));
+                        }
+                        if (ewb.getValidFrom() == null) ewb.setValidFrom(ewb.getGeneratedAt());
+                        if (validUpto != null) ewb.setValidUntil(validUpto);
+                        ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+                        ewb.setLastErrorCode(null);
+                        ewb.setLastErrorMessage(null);
                     }
-                    if (ewb.getValidFrom() == null) ewb.setValidFrom(ewb.getGeneratedAt());
-                    if (validUpto != null) ewb.setValidUntil(validUpto);
-                    ewb.setStatus(ewb.getVehicleNo() != null ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
                 }
-                ewb.setLastErrorCode(null);
-                ewb.setLastErrorMessage(null);
-            } else if ("CANCELLED".equalsIgnoreCase(remoteStatus)) {
-                ewb.setStatus(GstEwayBillStatus.CANCELLED);
-            } else if ("EXPIRED".equalsIgnoreCase(remoteStatus)) {
-                ewb.setStatus(GstEwayBillStatus.EXPIRED);
+            } else if (ewb.getStatus() != GstEwayBillStatus.CANCELLED) {
+                if ("CANCELLED".equalsIgnoreCase(remoteStatus)) {
+                    ewb.setStatus(GstEwayBillStatus.CANCELLED);
+                    if (ewb.getCancelledAt() == null) ewb.setCancelledAt(OffsetDateTime.now());
+                } else if ("EXPIRED".equalsIgnoreCase(remoteStatus)) {
+                    ewb.setStatus(GstEwayBillStatus.EXPIRED);
+                }
             }
         } else if (result.outcome() == GstComplianceOutcome.FAILURE) {
             attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
             if (ewb.getStatus() == GstEwayBillStatus.UNKNOWN) {
-                ewb.setStatus(GstEwayBillStatus.FAILED);
+                if (ewb.getEwbNo() != null && !ewb.getEwbNo().isBlank()) {
+                    // Preserve already-confirmed EWB number instead of allowing duplicate regeneration
+                    ewb.setStatus(restorePreOpStatus(ewb));
+                } else {
+                    ewb.setStatus(GstEwayBillStatus.FAILED);
+                }
                 ewb.setLastErrorCode(result.errorCode());
                 ewb.setLastErrorMessage(result.message());
             }
@@ -646,6 +686,12 @@ public class GstEwayBillTransactionHelper {
                                              GstEwayBillCancelRequest req,
                                              UUID actorUserId,
                                              String actorEmail) {
+        GstDocument doc = documentRepository.findByIdAndOrganizationIdForUpdate(documentId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("GST document not found"));
+        if (doc.getStatus() != GstDocumentStatus.POSTED || doc.getReversedByDocumentId() != null) {
+            throw new IllegalStateException("Associated GST document is not in a cancellable E-Way Bill state");
+        }
+
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found for document"));
 
@@ -690,8 +736,10 @@ public class GstEwayBillTransactionHelper {
                                             String actorEmail) {
         GstEwayBill ewb = ewbRepository.findByOrganizationIdAndDocumentIdForUpdate(organizationId, documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill not found"));
-        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        GstEwayBillAttempt attempt = loadPendingAttempt(organizationId, documentId, attemptId);
+        if (attempt == null) {
+            return ewb;
+        }
         applyAttemptResult(attempt, result);
 
         switch (result.outcome()) {
@@ -705,7 +753,7 @@ public class GstEwayBillTransactionHelper {
                         "Cancelled E-Way Bill " + ewb.getEwbNo());
             }
             case FAILURE -> {
-                ewb.setStatus(ewb.getVehicleNo() != null ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
+                ewb.setStatus(hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED);
                 ewb.setLastErrorCode(result.errorCode());
                 ewb.setLastErrorMessage(result.message());
                 attempt.setOutcome(GstEInvoiceAttemptOutcome.FAILURE);
@@ -863,6 +911,24 @@ public class GstEwayBillTransactionHelper {
         log.setActorUserId(actorUserId);
         log.setActorEmail(actorEmail);
         apiLogRepository.save(log);
+    }
+
+    private GstEwayBillAttempt loadPendingAttempt(UUID organizationId, UUID documentId, UUID attemptId) {
+        GstEwayBillAttempt attempt = attemptRepository.findById(attemptId)
+                .filter(a -> a.getOrganizationId().equals(organizationId) && a.getDocumentId().equals(documentId))
+                .orElseThrow(() -> new ResourceNotFoundException("E-Way Bill attempt not found"));
+        return attempt.getOutcome() == GstEInvoiceAttemptOutcome.PENDING ? attempt : null;
+    }
+
+    private static boolean hasPartB(GstEwayBill ewb) {
+        return ewb.getVehicleNo() != null || (ewb.getTransDocNo() != null && ewb.getTransMode() != null);
+    }
+
+    private static GstEwayBillStatus restorePreOpStatus(GstEwayBill ewb) {
+        if (ewb.getValidUntil() != null && OffsetDateTime.now().isAfter(ewb.getValidUntil())) {
+            return GstEwayBillStatus.EXPIRED;
+        }
+        return hasPartB(ewb) ? GstEwayBillStatus.ACTIVE : GstEwayBillStatus.GENERATED;
     }
 
     private static String trimToNull(String v) {
