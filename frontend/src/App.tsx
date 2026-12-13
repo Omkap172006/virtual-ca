@@ -8,6 +8,7 @@ import Accounting from './routes/Accounting';
 import Invoices from './routes/Invoices';
 import { Inventory } from './routes/Inventory';
 import TaxCompliance from './routes/TaxCompliance';
+import Payroll from './routes/Payroll';
 import Login from './routes/Login';
 import Register from './routes/Register';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -168,7 +169,7 @@ const App: React.FC = () => {
               path="/payroll"
               element={
                 <ProtectedRoute>
-                  <ComingSoon moduleName="Payroll" />
+                  <Payroll />
                 </ProtectedRoute>
               }
             />
