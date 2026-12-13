@@ -1,5 +1,6 @@
 package com.virtualca.service.gst.compliance;
 
+import com.virtualca.model.gst.GstComplianceEnvironment;
 import com.virtualca.service.gst.compliance.GspSpiModels.*;
 
 /**
@@ -10,6 +11,12 @@ public interface GspClient {
     String getProviderCode();
 
     boolean isSimulated();
+
+    default boolean supports(String providerCode, GstComplianceEnvironment environment) {
+        return providerCode != null
+                && getProviderCode().equalsIgnoreCase(providerCode.trim())
+                && (!isSimulated() || environment == GstComplianceEnvironment.MOCK);
+    }
 
     GspOperationResult testAuthentication(GspAuthContext context);
 

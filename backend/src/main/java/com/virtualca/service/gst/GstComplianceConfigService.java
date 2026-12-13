@@ -71,6 +71,11 @@ public class GstComplianceConfigService {
         ensureActiveOrganization(organizationId);
         String normalizedGstin = GstinValidator.validateAndNormalize(request.getGstin());
         String providerCode = request.getProviderCode().trim().toUpperCase(Locale.ROOT);
+        if (request.getEnvironment() == GstComplianceEnvironment.MOCK
+                && !"MOCK".equals(providerCode)) {
+            throw new IllegalArgumentException(
+                    "MOCK environment requires providerCode 'MOCK' (got '" + providerCode + "')");
+        }
 
         var existingOpt = configRepository.findByOrganizationIdAndGstinAndEnvironment(
                 organizationId, normalizedGstin, request.getEnvironment());

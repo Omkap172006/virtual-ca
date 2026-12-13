@@ -271,6 +271,35 @@ class V28GstCompliancePostgresIntegrationTest {
                     .andExpect(jsonPath("$.simulated").value(true))
                     .andExpect(jsonPath("$.message", containsString("Simulated")));
 
+            // Non-MOCK providerCode in MOCK environment is rejected explicitly
+            mockMvc.perform(put("/api/gst/compliance/config")
+                            .header("Authorization", "Bearer " + ownerAToken)
+                            .param("organizationId", orgAId.toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "gstin": "%s",
+                                      "environment": "MOCK",
+                                      "providerCode": "CLEARTAX"
+                                    }
+                                    """.formatted(mhGstin)))
+                    .andExpect(status().isBadRequest());
+
+            // SANDBOX test-auth returns 501 Not Implemented cleanly (no 500, no live call)
+            mockMvc.perform(post("/api/gst/compliance/config/test-auth")
+                            .header("Authorization", "Bearer " + ownerAToken)
+                            .param("organizationId", orgAId.toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "gstin": "%s",
+                                      "environment": "SANDBOX"
+                                    }
+                                    """.formatted(kaGstin)))
+                    .andExpect(status().isNotImplemented())
+                    .andExpect(jsonPath("$.status").value(501))
+                    .andExpect(jsonPath("$.message", containsString("MOCK")));
+
             // Verify DB encryption & redacted API logs
             GstComplianceConfig storedMh = cfgRepo.findByOrganizationIdAndGstinAndEnvironment(
                     orgAId, mhGstin, com.virtualca.model.gst.GstComplianceEnvironment.MOCK).orElseThrow();

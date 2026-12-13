@@ -82,11 +82,15 @@ public class MockGspClient implements GspClient {
 
     @Override
     public GspOperationResult generateIrn(GspAuthContext context, GspIrnGenerateRequest request) {
+        ensureMockContext(context);
         String ref = request.documentNumber() != null ? request.documentNumber() : String.valueOf(request.documentId());
-        if (containsMarker(ref, "TIMEOUT")) {
+        if (containsMarker(ref, "TIMEOUT") || containsMarker(ref, "UNKNOWN")) {
             return simulatedTimeout("GENERATE_IRN", ref);
         }
-        if (containsMarker(ref, "FAIL")) {
+        if (containsMarker(ref, "INVALID") || containsMarker(ref, "VALIDATION_ERROR")) {
+            return simulatedValidationFailure("Simulated IRP schema validation failure", ref);
+        }
+        if (containsMarker(ref, "FAIL") || containsMarker(ref, "REJECT")) {
             return simulatedFailure("MOCK_IRN_REJECTED", "Simulated IRP validation rejection", ref);
         }
         String mockIrn = "MOCK-IRN-" + shortHash(context.gstin() + ":" + ref);
@@ -172,11 +176,15 @@ public class MockGspClient implements GspClient {
 
     @Override
     public GspOperationResult generateEwayBill(GspAuthContext context, GspEwbGenerateRequest request) {
+        ensureMockContext(context);
         String ref = request.documentNumber() != null ? request.documentNumber() : String.valueOf(request.documentId());
-        if (containsMarker(ref, "TIMEOUT")) {
+        if (containsMarker(ref, "TIMEOUT") || containsMarker(ref, "UNKNOWN")) {
             return simulatedTimeout("GENERATE_EWB", ref);
         }
-        if (containsMarker(ref, "FAIL")) {
+        if (containsMarker(ref, "INVALID") || containsMarker(ref, "VALIDATION_ERROR")) {
+            return simulatedValidationFailure("Simulated E-Way Bill schema validation failure", ref);
+        }
+        if (containsMarker(ref, "FAIL") || containsMarker(ref, "REJECT")) {
             return simulatedFailure("MOCK_EWB_REJECTED", "Simulated E-Way Bill validation failure", ref);
         }
         String mockEwb = "MOCK-EWB-" + shortHash(context.gstin() + ":EWB:" + ref);
@@ -323,6 +331,28 @@ public class MockGspClient implements GspClient {
                 "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\"}",
                 "{\"simulated\":true,\"cancelled\":true}",
                 Map.of("simulated", true, "status", "CANCELLED")
+        );
+    }
+
+    private static void ensureMockContext(GspAuthContext context) {
+        if (context == null || context.environment() != com.virtualca.model.gst.GstComplianceEnvironment.MOCK) {
+            throw new UnsupportedOperationException(
+                    "MockGspClient only supports MOCK environment; live/sandbox execution is disabled");
+        }
+    }
+
+    private static GspOperationResult simulatedValidationFailure(String message, String ref) {
+        return new GspOperationResult(
+                GstComplianceOutcome.FAILURE,
+                true,
+                422,
+                "MOCK_VALIDATION_FAILED",
+                message,
+                null,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                "{\"ref\":\"" + safe(ref) + "\",\"simulated\":true}",
+                "{\"simulated\":true,\"errorCode\":\"MOCK_VALIDATION_FAILED\"}",
+                Map.of("simulated", true)
         );
     }
 

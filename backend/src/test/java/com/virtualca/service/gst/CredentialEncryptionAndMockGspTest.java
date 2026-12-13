@@ -86,11 +86,25 @@ class CredentialEncryptionAndMockGspTest {
 
         assertSame(mock, factory.getClient("MOCK", GstComplianceEnvironment.MOCK));
         assertThrows(UnsupportedOperationException.class,
+                () -> factory.getClient("CLEARTAX", GstComplianceEnvironment.MOCK));
+        assertThrows(UnsupportedOperationException.class,
                 () -> factory.getClient("NIC", GstComplianceEnvironment.SANDBOX));
         assertThrows(UnsupportedOperationException.class,
                 () -> factory.getClient("NIC", GstComplianceEnvironment.PRODUCTION));
+        assertThrows(IllegalArgumentException.class,
+                () -> factory.getClient("MOCK", null));
 
         UUID orgId = UUID.randomUUID();
+        assertThrows(UnsupportedOperationException.class, () -> mock.generateIrn(
+                new GspAuthContext(orgId, "27AABCU9603R1ZM", GstComplianceEnvironment.SANDBOX, "MOCK", null, null, null, null),
+                new GspIrnGenerateRequest(UUID.randomUUID(), "INV-01", "{}")));
+
+        GspOperationResult validationFail = mock.generateIrn(
+                new GspAuthContext(orgId, "27AABCU9603R1ZM", GstComplianceEnvironment.MOCK, "MOCK", null, null, null, null),
+                new GspIrnGenerateRequest(UUID.randomUUID(), "INV-INVALID-01", "{}"));
+        assertEquals(GstComplianceOutcome.FAILURE, validationFail.outcome());
+        assertEquals(422, validationFail.httpStatus());
+        assertEquals("MOCK_VALIDATION_FAILED", validationFail.errorCode());
         GspOperationResult okAuth = mock.testAuthentication(new GspAuthContext(
                 orgId, "27AABCU9603R1ZM", GstComplianceEnvironment.MOCK, "MOCK",
                 "client-1", "secret-val", "user1", "pass1"));
