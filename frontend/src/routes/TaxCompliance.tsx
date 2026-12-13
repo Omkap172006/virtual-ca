@@ -20,8 +20,9 @@ import { Gstr1View } from './gst/Gstr1View';
 import { Gstr3bView } from './gst/Gstr3bView';
 import { GstReturnHistoryAndReconView } from './gst/GstReturnHistoryAndReconView';
 import { GstEInvoiceView } from './gst/GstEInvoiceView';
+import { GstEwayBillView } from './gst/GstEwayBillView';
 
-type GstTab = 'settings' | 'taxRates' | 'hsnSac' | 'itc' | 'gstr1' | 'gstr3b' | 'returnHistory' | 'eInvoice';
+type GstTab = 'settings' | 'taxRates' | 'hsnSac' | 'itc' | 'gstr1' | 'gstr3b' | 'returnHistory' | 'eInvoice' | 'eWayBill';
 
 export const TaxCompliance: React.FC = () => {
   const { t } = useTranslation();
@@ -207,6 +208,15 @@ export const TaxCompliance: React.FC = () => {
           >
             {t('gst.tabs.eInvoice', 'E-Invoice')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'eWayBill'}
+            className={`tab-btn ${activeTab === 'eWayBill' ? 'active' : ''}`}
+            onClick={() => setActiveTab('eWayBill')}
+          >
+            {t('gst.tabs.ewayBill', 'E-Way Bill')}
+          </button>
         </div>
       </div>
 
@@ -252,6 +262,7 @@ export const TaxCompliance: React.FC = () => {
           {activeTab === 'gstr3b' && <Gstr3bView />}
           {activeTab === 'returnHistory' && <GstReturnHistoryAndReconView />}
           {activeTab === 'eInvoice' && <GstEInvoiceView />}
+          {activeTab === 'eWayBill' && <GstEwayBillView />}
         </>
       )}
     </div>

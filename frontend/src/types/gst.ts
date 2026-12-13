@@ -216,6 +216,16 @@ export interface GstDocumentResponse {
   roundOffAmount: number;
   grandTotal: number;
   notes?: string | null;
+  dispatchFromAddressLine1?: string | null;
+  dispatchFromAddressLine2?: string | null;
+  dispatchFromCity?: string | null;
+  dispatchFromPincode?: string | null;
+  dispatchFromStateCode?: string | null;
+  shipToAddressLine1?: string | null;
+  shipToAddressLine2?: string | null;
+  shipToCity?: string | null;
+  shipToPincode?: string | null;
+  shipToStateCode?: string | null;
   postedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -783,6 +793,168 @@ export interface GstEInvoiceAttemptResponse {
   irn?: string | null;
   ackNo?: string | null;
   ackDate?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  redactedRequest?: string | null;
+  redactedResponse?: string | null;
+  actorEmail?: string | null;
+  createdAt?: string;
+}
+
+export type GstEwayBillStatus =
+  | 'NOT_GENERATED'
+  | 'PENDING'
+  | 'GENERATED'
+  | 'ACTIVE'
+  | 'EXPIRED'
+  | 'FAILED'
+  | 'UNKNOWN'
+  | 'UPDATE_PENDING'
+  | 'EXTENSION_PENDING'
+  | 'CANCEL_PENDING'
+  | 'CANCELLED';
+
+export type GstEwayBillTransportMode = 'ROAD' | 'RAIL' | 'AIR' | 'SHIP';
+export type GstEwayBillVehicleType = 'REGULAR' | 'ODC';
+export type GstEwayBillTransactionType =
+  | 'REGULAR'
+  | 'BILL_TO_SHIP_TO'
+  | 'BILL_FROM_DISPATCH_FROM'
+  | 'COMBINATION';
+
+export type GstEwayBillOperationType =
+  | 'GENERATE_EWB'
+  | 'GENERATE_EWB_BY_IRN'
+  | 'UPDATE_VEHICLE'
+  | 'UPDATE_TRANSPORTER'
+  | 'EXTEND_EWB'
+  | 'GET_EWB'
+  | 'CANCEL_EWB';
+
+export interface GstEwayBillGenerateRequest {
+  complianceConfigId?: string;
+  transactionType?: GstEwayBillTransactionType;
+  distanceKm: number;
+  transMode?: GstEwayBillTransportMode;
+  transporterId?: string;
+  transporterName?: string;
+  transDocNo?: string;
+  transDocDate?: string;
+  vehicleNo?: string;
+  vehicleType?: GstEwayBillVehicleType;
+  dispatchFromAddress?: string;
+  dispatchFromCity?: string;
+  fromPincode?: string;
+  dispatchFromStateCode?: string;
+  shipToAddress?: string;
+  shipToCity?: string;
+  toPincode?: string;
+  shipToStateCode?: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEwayBillVehicleUpdateRequest {
+  transMode: GstEwayBillTransportMode;
+  vehicleNo?: string;
+  vehicleType?: GstEwayBillVehicleType;
+  transDocNo?: string;
+  transDocDate?: string;
+  reasonCode: string;
+  reasonRemark: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEwayBillTransporterUpdateRequest {
+  transporterId: string;
+  transporterName?: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEwayBillExtendRequest {
+  remainingDistanceKm: number;
+  transMode?: GstEwayBillTransportMode;
+  vehicleNo?: string;
+  transDocNo?: string;
+  transDocDate?: string;
+  reasonCode: string;
+  reasonRemark: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEwayBillCancelRequest {
+  cancelReasonCode: string;
+  cancelRemark: string;
+  idempotencyKey?: string;
+}
+
+export interface GstEwayBillResponse {
+  id: string;
+  organizationId: string;
+  complianceConfigId: string;
+  documentId: string;
+  einvoiceId?: string | null;
+  ewbNo?: string | null;
+  documentNumber: string;
+  documentType: GstDocumentType;
+  documentDate: string;
+  supplyType: GstSupplyType;
+  transactionType: GstEwayBillTransactionType;
+  fromGstin?: string | null;
+  toGstin?: string | null;
+  dispatchFromAddress?: string | null;
+  dispatchFromCity?: string | null;
+  fromPincode: string;
+  dispatchFromStateCode: string;
+  shipToAddress?: string | null;
+  shipToCity?: string | null;
+  toPincode: string;
+  shipToStateCode: string;
+  distanceKm: number;
+  transMode?: GstEwayBillTransportMode | null;
+  transporterId?: string | null;
+  transporterName?: string | null;
+  transDocNo?: string | null;
+  transDocDate?: string | null;
+  vehicleNo?: string | null;
+  vehicleType?: GstEwayBillVehicleType | null;
+  generatedAt?: string | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  estimatedValidUntil?: string | null;
+  status: GstEwayBillStatus;
+  cancelReasonCode?: string | null;
+  cancelRemark?: string | null;
+  cancelledAt?: string | null;
+  extensionCount: number;
+  lastExtensionReasonCode?: string | null;
+  lastExtensionRemark?: string | null;
+  lastExtendedAt?: string | null;
+  providerCode: string;
+  environment: GstComplianceEnvironment;
+  attemptCount: number;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+  simulated: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface GstEwayBillAttemptResponse {
+  id: string;
+  operationType: GstEwayBillOperationType;
+  idempotencyKey?: string | null;
+  providerCode: string;
+  environment: GstComplianceEnvironment;
+  outcome: GstEInvoiceAttemptOutcome;
+  simulated: boolean;
+  httpStatus?: number | null;
+  ewbNo?: string | null;
+  previousVehicleNo?: string | null;
+  newVehicleNo?: string | null;
+  previousTransporterId?: string | null;
+  newTransporterId?: string | null;
+  previousValidUntil?: string | null;
+  newValidUntil?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
   redactedRequest?: string | null;
