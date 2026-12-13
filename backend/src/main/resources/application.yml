@@ -40,3 +40,11 @@ app:
       require-buyer-gstin: ${GST_EINVOICE_REQUIRE_BUYER_GSTIN:true}
       cancellation-window-hours: ${GST_EINVOICE_CANCEL_WINDOW_HOURS:24}
       reporting-window-days: ${GST_EINVOICE_REPORTING_WINDOW_DAYS:0}
+    ewaybill:
+      normal-km-per-day: ${GST_EWB_NORMAL_KM_PER_DAY:200}
+      odc-km-per-day: ${GST_EWB_ODC_KM_PER_DAY:20}
+      odc-enabled: ${GST_EWB_ODC_ENABLED:true}
+      extension-enabled: ${GST_EWB_EXTENSION_ENABLED:true}
+      max-extensions: ${GST_EWB_MAX_EXTENSIONS:3}
+      max-document-age-days: ${GST_EWB_MAX_DOC_AGE_DAYS:180}
+      cancellation-window-hours: ${GST_EWB_CANCEL_WINDOW_HOURS:24}

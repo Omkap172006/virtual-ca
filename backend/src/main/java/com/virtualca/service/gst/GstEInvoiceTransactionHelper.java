@@ -50,6 +50,9 @@ public class GstEInvoiceTransactionHelper {
     private final CredentialEncryptionService encryptionService;
     private final AuditLogService auditLogService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GstEwayBillRepository ewayBillRepository;
+
     public GstEInvoiceTransactionHelper(GstEInvoiceRepository eInvoiceRepository,
                                         GstEInvoiceAttemptRepository attemptRepository,
                                         GstDocumentRepository documentRepository,
@@ -408,6 +411,17 @@ public class GstEInvoiceTransactionHelper {
         }
         if (eInvoice.getIrn() == null || eInvoice.getIrn().isBlank()) {
             throw new IllegalStateException("E-Invoice has no IRN to cancel");
+        }
+        if (ewayBillRepository != null
+                && ewayBillRepository.existsByOrganizationIdAndDocumentIdAndStatusIn(
+                        organizationId,
+                        documentId,
+                        List.of(GstEwayBillStatus.PENDING, GstEwayBillStatus.GENERATED,
+                                GstEwayBillStatus.ACTIVE, GstEwayBillStatus.UPDATE_PENDING,
+                                GstEwayBillStatus.EXTENSION_PENDING, GstEwayBillStatus.CANCEL_PENDING,
+                                GstEwayBillStatus.UNKNOWN))) {
+            throw new IllegalStateException(
+                    "Cannot cancel E-Invoice IRN while an active or pending E-Way Bill exists; cancel the E-Way Bill first");
         }
 
         eligibilityValidator.validateCancellationWindow(eInvoice);

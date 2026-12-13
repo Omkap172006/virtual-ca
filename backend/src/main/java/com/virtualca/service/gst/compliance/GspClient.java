@@ -23,7 +23,11 @@ public interface GspClient {
 
     GspOperationResult updateEwayBillVehicle(GspAuthContext context, GspEwbVehicleUpdateRequest request);
 
+    GspOperationResult updateEwayBillTransporter(GspAuthContext context, GspEwbTransporterUpdateRequest request);
+
     GspOperationResult extendEwayBill(GspAuthContext context, GspEwbExtendRequest request);
+
+    GspOperationResult getEwayBillStatus(GspAuthContext context, String ewbNoOrDocRef);
 
     GspOperationResult cancelEwayBill(GspAuthContext context, GspEwbCancelRequest request);
 }

@@ -51,6 +51,13 @@ public final class GspSpiModels {
             String reasonRemark
     ) {}
 
+    public record GspEwbTransporterUpdateRequest(
+            UUID documentId,
+            String ewbNo,
+            String transporterId,
+            String transporterName
+    ) {}
+
     public record GspEwbExtendRequest(
             UUID documentId,
             String ewbNo,

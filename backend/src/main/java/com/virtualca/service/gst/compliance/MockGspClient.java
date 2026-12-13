@@ -180,6 +180,8 @@ public class MockGspClient implements GspClient {
             return simulatedFailure("MOCK_EWB_REJECTED", "Simulated E-Way Bill validation failure", ref);
         }
         String mockEwb = "MOCK-EWB-" + shortHash(context.gstin() + ":EWB:" + ref);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime validUpto = now.plusDays(1);
         return new GspOperationResult(
                 GstComplianceOutcome.SUCCESS,
                 true,
@@ -187,18 +189,28 @@ public class MockGspClient implements GspClient {
                 null,
                 "Simulated E-Way Bill generated (mock mode)",
                 mockEwb,
-                OffsetDateTime.now(ZoneOffset.UTC),
+                now,
                 "{\"documentNumber\":\"" + safe(ref) + "\",\"simulated\":true}",
-                "{\"simulated\":true,\"ewbNo\":\"" + mockEwb + "\"}",
-                Map.of("simulated", true, "ewbNo", mockEwb)
+                "{\"simulated\":true,\"ewbNo\":\"" + mockEwb + "\",\"validUpto\":\"" + validUpto + "\"}",
+                Map.of(
+                        "simulated", true,
+                        "ewbNo", mockEwb,
+                        "ewbDate", now.toString(),
+                        "validUpto", validUpto.toString(),
+                        "status", "ACTIVE"
+                )
         );
     }
 
     @Override
     public GspOperationResult updateEwayBillVehicle(GspAuthContext context, GspEwbVehicleUpdateRequest request) {
-        if (containsMarker(request.vehicleNo(), "FAIL")) {
+        if (containsMarker(request.vehicleNo(), "TIMEOUT") || containsMarker(request.reasonRemark(), "TIMEOUT")) {
+            return simulatedTimeout("UPDATE_VEHICLE", request.ewbNo());
+        }
+        if (containsMarker(request.vehicleNo(), "FAIL") || containsMarker(request.reasonRemark(), "FAIL")) {
             return simulatedFailure("MOCK_EWB_UPDATE_FAILED", "Simulated EWB vehicle update failure", request.ewbNo());
         }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         return new GspOperationResult(
                 GstComplianceOutcome.SUCCESS,
                 true,
@@ -206,18 +218,46 @@ public class MockGspClient implements GspClient {
                 null,
                 "Simulated EWB Part-B vehicle updated (mock mode)",
                 request.ewbNo(),
-                OffsetDateTime.now(ZoneOffset.UTC),
+                now,
                 "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\",\"vehicleNo\":\"" + safe(request.vehicleNo()) + "\"}",
                 "{\"simulated\":true,\"updated\":true}",
-                Map.of("simulated", true)
+                Map.of("simulated", true, "status", "ACTIVE", "updatedAt", now.toString())
+        );
+    }
+
+    @Override
+    public GspOperationResult updateEwayBillTransporter(GspAuthContext context, GspEwbTransporterUpdateRequest request) {
+        if (containsMarker(request.transporterId(), "TIMEOUT")) {
+            return simulatedTimeout("UPDATE_TRANSPORTER", request.ewbNo());
+        }
+        if (containsMarker(request.transporterId(), "FAIL")) {
+            return simulatedFailure("MOCK_EWB_TRANSPORTER_FAILED", "Simulated EWB transporter update failure", request.ewbNo());
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated EWB transporter updated (mock mode)",
+                request.ewbNo(),
+                now,
+                "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\",\"transporterId\":\"" + safe(request.transporterId()) + "\"}",
+                "{\"simulated\":true,\"updated\":true}",
+                Map.of("simulated", true, "status", "ACTIVE", "updatedAt", now.toString())
         );
     }
 
     @Override
     public GspOperationResult extendEwayBill(GspAuthContext context, GspEwbExtendRequest request) {
-        if (containsMarker(request.ewbNo(), "FAIL")) {
+        if (containsMarker(request.reasonRemark(), "TIMEOUT")) {
+            return simulatedTimeout("EXTEND_EWB", request.ewbNo());
+        }
+        if (containsMarker(request.ewbNo(), "FAIL") || containsMarker(request.reasonRemark(), "FAIL")) {
             return simulatedFailure("MOCK_EWB_EXTEND_FAILED", "Simulated EWB extension failure", request.ewbNo());
         }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime newValidUpto = now.plusDays(2);
         return new GspOperationResult(
                 GstComplianceOutcome.SUCCESS,
                 true,
@@ -225,16 +265,51 @@ public class MockGspClient implements GspClient {
                 null,
                 "Simulated EWB validity extended (mock mode)",
                 request.ewbNo(),
-                OffsetDateTime.now(ZoneOffset.UTC),
+                now,
                 "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\",\"remainingDistanceKm\":" + request.remainingDistanceKm() + "}",
-                "{\"simulated\":true,\"extended\":true}",
-                Map.of("simulated", true)
+                "{\"simulated\":true,\"extended\":true,\"validUpto\":\"" + newValidUpto + "\"}",
+                Map.of("simulated", true, "status", "ACTIVE", "validUpto", newValidUpto.toString())
+        );
+    }
+
+    @Override
+    public GspOperationResult getEwayBillStatus(GspAuthContext context, String ewbNoOrDocRef) {
+        if (containsMarker(ewbNoOrDocRef, "FAIL") && !containsMarker(ewbNoOrDocRef, "RECONCILE")) {
+            return simulatedFailure("MOCK_EWB_NOT_FOUND", "Simulated E-Way Bill not found", ewbNoOrDocRef);
+        }
+        String resolvedEwb = (ewbNoOrDocRef != null && ewbNoOrDocRef.startsWith("MOCK-EWB-"))
+                ? ewbNoOrDocRef
+                : "MOCK-EWB-" + shortHash(context.gstin() + ":EWB:" + ewbNoOrDocRef);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime validUpto = now.plusDays(1);
+        String status = containsMarker(ewbNoOrDocRef, "CANCELLED") ? "CANCELLED"
+                : containsMarker(ewbNoOrDocRef, "EXPIRED") ? "EXPIRED" : "ACTIVE";
+        return new GspOperationResult(
+                GstComplianceOutcome.SUCCESS,
+                true,
+                200,
+                null,
+                "Simulated E-Way Bill status retrieved (mock mode)",
+                resolvedEwb,
+                now,
+                "{\"ref\":\"" + safe(ewbNoOrDocRef) + "\"}",
+                "{\"simulated\":true,\"status\":\"" + status + "\",\"ewbNo\":\"" + resolvedEwb + "\"}",
+                Map.of(
+                        "simulated", true,
+                        "status", status,
+                        "ewbNo", resolvedEwb,
+                        "ewbDate", now.toString(),
+                        "validUpto", validUpto.toString()
+                )
         );
     }
 
     @Override
     public GspOperationResult cancelEwayBill(GspAuthContext context, GspEwbCancelRequest request) {
-        if (containsMarker(request.ewbNo(), "FAIL")) {
+        if (containsMarker(request.cancelRemark(), "TIMEOUT")) {
+            return simulatedTimeout("CANCEL_EWB", request.ewbNo());
+        }
+        if (containsMarker(request.ewbNo(), "FAIL") || containsMarker(request.cancelRemark(), "FAIL")) {
             return simulatedFailure("MOCK_EWB_CANCEL_FAILED", "Simulated EWB cancellation failure", request.ewbNo());
         }
         return new GspOperationResult(
@@ -247,7 +322,7 @@ public class MockGspClient implements GspClient {
                 OffsetDateTime.now(ZoneOffset.UTC),
                 "{\"ewbNo\":\"" + safe(request.ewbNo()) + "\"}",
                 "{\"simulated\":true,\"cancelled\":true}",
-                Map.of("simulated", true)
+                Map.of("simulated", true, "status", "CANCELLED")
         );
     }
 

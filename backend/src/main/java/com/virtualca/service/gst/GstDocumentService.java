@@ -64,6 +64,9 @@ public class GstDocumentService {
     @Autowired(required = false)
     private com.virtualca.repository.gst.GstEInvoiceRepository gstEInvoiceRepository;
 
+    @Autowired(required = false)
+    private com.virtualca.repository.gst.GstEwayBillRepository gstEwayBillRepository;
+
     public GstDocumentService(GstDocumentRepository documentRepository,
                               GstDocumentLineRepository lineRepository,
                               GstDocumentSequenceRepository sequenceRepository,
@@ -467,6 +470,17 @@ public class GstDocumentService {
                                 GstEInvoiceStatus.UNKNOWN, GstEInvoiceStatus.CANCEL_PENDING))) {
             throw new IllegalStateException(
                     "Cannot reverse GST document while an active or pending E-Invoice exists; cancel the IRN first");
+        }
+        if (gstEwayBillRepository != null
+                && gstEwayBillRepository.existsByOrganizationIdAndDocumentIdAndStatusIn(
+                        organizationId,
+                        original.getId(),
+                        List.of(GstEwayBillStatus.PENDING, GstEwayBillStatus.GENERATED,
+                                GstEwayBillStatus.ACTIVE, GstEwayBillStatus.UPDATE_PENDING,
+                                GstEwayBillStatus.EXTENSION_PENDING, GstEwayBillStatus.CANCEL_PENDING,
+                                GstEwayBillStatus.UNKNOWN))) {
+            throw new IllegalStateException(
+                    "Cannot reverse GST document while an active or pending E-Way Bill exists; cancel the E-Way Bill first");
         }
 
         LocalDate reversalDate = LocalDate.now();
