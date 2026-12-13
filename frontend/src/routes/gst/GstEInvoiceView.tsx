@@ -391,6 +391,12 @@ export const GstEInvoiceView: React.FC = () => {
         </div>
       </div>
 
+      {!loading && !configs.some((c) => c.active && c.environment === 'MOCK' && c.einvoiceEnabled) && (
+        <div className="message" role="status" style={{ backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', marginBottom: '12px' }}>
+          {t('complianceSettings.warnings.einvMissing', 'No active MOCK E-Invoice compliance configuration found. Configure it under Compliance Settings.')}
+        </div>
+      )}
+
       {error && (
         <div className="message error" role="alert">
           {error}

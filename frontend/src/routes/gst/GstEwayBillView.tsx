@@ -621,6 +621,12 @@ export const GstEwayBillView: React.FC = () => {
         </div>
       </div>
 
+      {!loading && !configs.some((c) => c.active && c.environment === 'MOCK' && c.ewayBillEnabled) && (
+        <div className="message" role="status" style={{ backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', marginBottom: '12px' }}>
+          {t('complianceSettings.warnings.ewbMissing', 'No active MOCK E-Way Bill compliance configuration found. Configure it under Compliance Settings.')}
+        </div>
+      )}
+
       {error && <div className="message error" role="alert">{error}</div>}
       {successMsg && <div className="message success" role="status">{successMsg}</div>}
 

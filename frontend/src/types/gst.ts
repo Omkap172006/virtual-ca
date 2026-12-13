@@ -801,6 +801,33 @@ export interface GstEInvoiceAttemptResponse {
   createdAt?: string;
 }
 
+export interface GstComplianceConfigRequest {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+  providerCode: string;
+  einvoiceEnabled?: boolean;
+  ewayBillEnabled?: boolean;
+  isActive?: boolean;
+}
+
+export interface GstComplianceTestAuthRequest {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+}
+
+export interface GstComplianceTestAuthResponse {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+  providerCode: string;
+  outcome: 'SUCCESS' | 'FAILURE' | 'UNKNOWN';
+  simulated: boolean;
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  message?: string | null;
+  referenceId?: string | null;
+  attemptedAt?: string | null;
+}
+
 export type GstEwayBillStatus =
   | 'NOT_GENERATED'
   | 'PENDING'
@@ -961,4 +988,31 @@ export interface GstEwayBillAttemptResponse {
   redactedResponse?: string | null;
   actorEmail?: string | null;
   createdAt?: string;
+}
+
+export interface GstComplianceConfigRequest {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+  providerCode: string;
+  einvoiceEnabled?: boolean;
+  ewayBillEnabled?: boolean;
+  isActive?: boolean;
+}
+
+export interface GstComplianceTestAuthRequest {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+}
+
+export interface GstComplianceTestAuthResponse {
+  gstin: string;
+  environment: GstComplianceEnvironment;
+  providerCode: string;
+  outcome: 'SUCCESS' | 'FAILURE' | 'UNKNOWN';
+  simulated: boolean;
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  message?: string | null;
+  referenceId?: string | null;
+  attemptedAt?: string | null;
 }
