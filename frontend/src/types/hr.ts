@@ -130,3 +130,130 @@ export interface PaginatedEmployees {
   totalPages: number;
   last: boolean;
 }
+
+export type SalaryComponentCategory = 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CONTRIBUTION';
+export type SalaryCalculationMethod = 'FIXED' | 'PERCENT_OF_BASIC';
+export type SalaryAssignmentStatus = 'ACTIVE' | 'ENDED' | 'CANCELLED';
+
+export interface SalaryComponentRequest {
+  code: string;
+  name: string;
+  description?: string;
+  category: SalaryComponentCategory;
+  calculationMethod: SalaryCalculationMethod;
+  defaultAmount?: number;
+  defaultPercentage?: number;
+  taxable?: boolean;
+  active?: boolean;
+  glAccountId?: string;
+}
+
+export interface SalaryComponentResponse {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  category: SalaryComponentCategory;
+  calculationMethod: SalaryCalculationMethod;
+  defaultAmount?: number | null;
+  defaultPercentage?: number | null;
+  taxable: boolean;
+  active: boolean;
+  glAccountId?: string | null;
+  glAccountCode?: string | null;
+  glAccountName?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalaryStructureLineRequest {
+  salaryComponentId: string;
+  calculationMethod: SalaryCalculationMethod;
+  amount?: number;
+  percentage?: number;
+  displayOrder?: number;
+}
+
+export interface SalaryStructureRequest {
+  code: string;
+  name: string;
+  description?: string;
+  active?: boolean;
+  lines: SalaryStructureLineRequest[];
+}
+
+export interface SalaryStructureLineResponse {
+  id: string;
+  salaryComponentId: string;
+  componentCode: string;
+  componentName: string;
+  category: SalaryComponentCategory;
+  calculationMethod: SalaryCalculationMethod;
+  amount?: number | null;
+  percentage?: number | null;
+  displayOrder: number;
+  componentActive: boolean;
+}
+
+export interface SalaryStructureResponse {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  active: boolean;
+  lines: SalaryStructureLineResponse[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface EmployeeSalaryAssignmentRequest {
+  salaryStructureId: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  notes?: string;
+}
+
+export interface EmployeeSalaryAssignmentEndRequest {
+  effectiveTo: string;
+}
+
+export interface EmployeeSalaryAssignmentLineResponse {
+  id: string;
+  salaryComponentId: string;
+  componentCode: string;
+  componentName: string;
+  category: SalaryComponentCategory;
+  calculationMethod: SalaryCalculationMethod;
+  taxable: boolean;
+  amount?: number | null;
+  percentage?: number | null;
+  displayOrder: number;
+  glAccountId?: string | null;
+}
+
+export interface EmployeeSalaryAssignmentResponse {
+  id: string;
+  organizationId: string;
+  employeeId: string;
+  salaryStructureId: string;
+  structureCode: string;
+  structureName: string;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  status: SalaryAssignmentStatus;
+  notes?: string | null;
+  lines: EmployeeSalaryAssignmentLineResponse[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CoaAccountOption {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  active?: boolean;
+  isActive?: boolean;
+}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useHrApi } from '../hooks/useHrApi';
+import SalaryManagementView from './hr/SalaryManagementView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -12,7 +13,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -462,6 +463,27 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('designations')}
             >
               {t('hr.tabs.designations', 'Designations')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'salaryComponents' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('salaryComponents')}
+            >
+              {t('salary.tabs.components', 'Salary Components')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'salaryStructures' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('salaryStructures')}
+            >
+              {t('salary.tabs.structures', 'Salary Structures')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'salaryAssignments' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('salaryAssignments')}
+            >
+              {t('salary.tabs.assignments', 'Salary Assignments')}
             </button>
           </div>
         </div>
@@ -965,6 +987,20 @@ export const Payroll: React.FC = () => {
             </table>
           )}
         </div>
+      )}
+      {(activeTab === 'salaryComponents' || activeTab === 'salaryStructures' || activeTab === 'salaryAssignments') && (
+        <SalaryManagementView
+          mode={
+            activeTab === 'salaryComponents'
+              ? 'components'
+              : activeTab === 'salaryStructures'
+                ? 'structures'
+                : 'assignments'
+          }
+          employees={employees}
+          onError={setError}
+          onSuccess={setSuccessMsg}
+        />
       )}
     </div>
   );
