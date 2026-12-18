@@ -254,4 +254,37 @@ public class LeaveController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(leaveApplicationService.submitApplication(orgId, appId, null, principal.getId(), principal.getEmail()));
     }
+
+    @PostMapping("/applications/{appId}/approve")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<LeaveApplicationResponse> approveApplication(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("appId") UUID appId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(leaveApplicationService.approveApplication(orgId, appId, principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/applications/{appId}/reject")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<LeaveApplicationResponse> rejectApplication(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("appId") UUID appId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody LeaveDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(leaveApplicationService.rejectApplication(orgId, appId, request.getReason(), principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/applications/{appId}/cancel")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<LeaveApplicationResponse> cancelApplication(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("appId") UUID appId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody(required = false) LeaveDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String reason = request != null ? request.getReason() : null;
+        return ResponseEntity.ok(leaveApplicationService.cancelApplication(orgId, appId, reason, null, principal.getId(), principal.getEmail()));
+    }
 }

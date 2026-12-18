@@ -9,6 +9,7 @@ import com.virtualca.repository.hr.EmployeeRepository;
 import com.virtualca.repository.hr.LeaveApplicationRepository;
 import com.virtualca.repository.hr.LeaveTypeRepository;
 import com.virtualca.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -31,6 +32,12 @@ public class LeaveApplicationService {
     private final LeaveBalanceService balanceService;
     private final LeaveDayCalculator dayCalculator;
     private final AuditLogService auditLogService;
+    private HolidayCalendarService holidayCalendarService;
+
+    @Autowired(required = false)
+    public void setHolidayCalendarService(HolidayCalendarService holidayCalendarService) {
+        this.holidayCalendarService = holidayCalendarService;
+    }
 
     public LeaveApplicationService(LeaveApplicationRepository applicationRepository,
                                    LeaveTypeRepository leaveTypeRepository,
@@ -98,10 +105,13 @@ public class LeaveApplicationService {
             throw new IllegalArgumentException("Leave type " + lt.getCode() + " is inactive");
         }
 
+        Set<LocalDate> holidays = holidayCalendarService != null
+                ? holidayCalendarService.getMandatoryHolidaysForEmployee(orgId, emp, request.getStartDate(), request.getEndDate())
+                : Set.of();
         BigDecimal totalDays = dayCalculator.calculateDays(
                 request.getStartDate(), request.getEndDate(),
                 request.getStartSession(), request.getEndSession(),
-                lt.isAllowHalfDay());
+                lt.isAllowHalfDay(), Set.of(), holidays);
 
         validateMaxConsecutive(orgId, emp, lt, request.getStartDate(), totalDays);
 
@@ -145,10 +155,13 @@ public class LeaveApplicationService {
             throw new IllegalArgumentException("Leave type " + lt.getCode() + " is inactive");
         }
 
+        Set<LocalDate> holidays = holidayCalendarService != null
+                ? holidayCalendarService.getMandatoryHolidaysForEmployee(orgId, emp, request.getStartDate(), request.getEndDate())
+                : Set.of();
         BigDecimal totalDays = dayCalculator.calculateDays(
                 request.getStartDate(), request.getEndDate(),
                 request.getStartSession(), request.getEndSession(),
-                lt.isAllowHalfDay());
+                lt.isAllowHalfDay(), Set.of(), holidays);
         validateMaxConsecutive(orgId, emp, lt, request.getStartDate(), totalDays);
 
         app.setLeaveTypeId(lt.getId());
@@ -195,10 +208,13 @@ public class LeaveApplicationService {
             throw new IllegalStateException("Overlapping SUBMITTED or APPROVED leave application exists for these dates");
         }
 
+        Set<LocalDate> holidays = holidayCalendarService != null
+                ? holidayCalendarService.getMandatoryHolidaysForEmployee(orgId, emp, app.getStartDate(), app.getEndDate())
+                : Set.of();
         BigDecimal totalDays = dayCalculator.calculateDays(
                 app.getStartDate(), app.getEndDate(),
                 app.getStartSession(), app.getEndSession(),
-                lt.isAllowHalfDay());
+                lt.isAllowHalfDay(), Set.of(), holidays);
         validateMaxConsecutive(orgId, emp, lt, app.getStartDate(), totalDays);
 
         // Reserve pending days ONLY; do not deduct usedDays until Stage 15C approval
@@ -211,6 +227,108 @@ public class LeaveApplicationService {
 
         auditLogService.logEvent(orgId, actorId, actorEmail, "LEAVE_APPLICATION_SUBMITTED",
                 "Submitted leave application " + saved.getApplicationNumber() + " (" + totalDays + " days)");
+        return toResponse(saved, emp, lt);
+    }
+
+    @Transactional
+    public LeaveApplicationResponse approveApplication(UUID orgId, UUID appId, UUID actorId, String actorEmail) {
+        LeaveApplication preview = applicationRepository.findByIdAndOrganizationId(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+        Employee emp = employeeRepository.findByIdAndOrganizationIdForUpdate(preview.getEmployeeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        LeaveApplication app = applicationRepository.findByIdAndOrganizationIdForUpdate(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+
+        if (app.getStatus() != LeaveApplicationStatus.SUBMITTED) {
+            throw new IllegalStateException("Only SUBMITTED leave applications can be approved (current: " + app.getStatus() + ")");
+        }
+        if (actorId != null && actorId.equals(emp.getUserId())) {
+            throw new IllegalArgumentException("Employees cannot approve their own leave applications");
+        }
+        LeaveType lt = leaveTypeRepository.findByIdAndOrganizationId(app.getLeaveTypeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave type not found"));
+
+        balanceService.commitApprovalDebit(orgId, emp, lt, app.getStartDate().getYear(),
+                app.getTotalDays(), app.getId(), actorId);
+
+        app.setStatus(LeaveApplicationStatus.APPROVED);
+        app.setApprovedBy(actorId);
+        app.setApprovedAt(OffsetDateTime.now());
+        LeaveApplication saved = applicationRepository.save(app);
+
+        auditLogService.logEvent(orgId, actorId, actorEmail, "LEAVE_APPLICATION_APPROVED",
+                "Approved leave application " + saved.getApplicationNumber() + " (" + saved.getTotalDays() + " days)");
+        return toResponse(saved, emp, lt);
+    }
+
+    @Transactional
+    public LeaveApplicationResponse rejectApplication(UUID orgId, UUID appId, String reason,
+                                                      UUID actorId, String actorEmail) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        LeaveApplication preview = applicationRepository.findByIdAndOrganizationId(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+        Employee emp = employeeRepository.findByIdAndOrganizationIdForUpdate(preview.getEmployeeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        LeaveApplication app = applicationRepository.findByIdAndOrganizationIdForUpdate(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+
+        if (app.getStatus() != LeaveApplicationStatus.SUBMITTED) {
+            throw new IllegalStateException("Only SUBMITTED leave applications can be rejected (current: " + app.getStatus() + ")");
+        }
+        LeaveType lt = leaveTypeRepository.findByIdAndOrganizationId(app.getLeaveTypeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave type not found"));
+
+        balanceService.releasePending(orgId, emp, lt, app.getStartDate().getYear(), app.getTotalDays());
+
+        app.setStatus(LeaveApplicationStatus.REJECTED);
+        app.setRejectedBy(actorId);
+        app.setRejectedAt(OffsetDateTime.now());
+        app.setRejectionReason(reason.trim());
+        LeaveApplication saved = applicationRepository.save(app);
+
+        auditLogService.logEvent(orgId, actorId, actorEmail, "LEAVE_APPLICATION_REJECTED",
+                "Rejected leave application " + saved.getApplicationNumber() + " (Reason: " + reason.trim() + ")");
+        return toResponse(saved, emp, lt);
+    }
+
+    @Transactional
+    public LeaveApplicationResponse cancelApplication(UUID orgId, UUID appId, String reason,
+                                                      UUID expectedEmployeeId, UUID actorId, String actorEmail) {
+        LeaveApplication preview = applicationRepository.findByIdAndOrganizationId(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+        if (expectedEmployeeId != null && !expectedEmployeeId.equals(preview.getEmployeeId())) {
+            throw new ResourceNotFoundException("Leave application not found");
+        }
+        Employee emp = employeeRepository.findByIdAndOrganizationIdForUpdate(preview.getEmployeeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        LeaveApplication app = applicationRepository.findByIdAndOrganizationIdForUpdate(appId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave application not found"));
+        LeaveType lt = leaveTypeRepository.findByIdAndOrganizationId(app.getLeaveTypeId(), orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave type not found"));
+
+        if (app.getStatus() == LeaveApplicationStatus.REJECTED || app.getStatus() == LeaveApplicationStatus.CANCELLED) {
+            throw new IllegalStateException("Leave application cannot be cancelled from status " + app.getStatus());
+        }
+        if (app.getStatus() == LeaveApplicationStatus.SUBMITTED) {
+            balanceService.releasePending(orgId, emp, lt, app.getStartDate().getYear(), app.getTotalDays());
+        } else if (app.getStatus() == LeaveApplicationStatus.APPROVED) {
+            if (!app.getStartDate().isAfter(LocalDate.now())) {
+                throw new IllegalStateException("Approved leave cannot be cancelled on or after its start date (" + app.getStartDate() + ")");
+            }
+            balanceService.reverseApprovedDebit(orgId, emp, lt, app.getStartDate().getYear(),
+                    app.getTotalDays(), app.getId(), reason, actorId);
+        }
+
+        app.setStatus(LeaveApplicationStatus.CANCELLED);
+        app.setCancelledBy(actorId);
+        app.setCancelledAt(OffsetDateTime.now());
+        app.setCancellationReason(reason != null && !reason.isBlank() ? reason.trim() : null);
+        LeaveApplication saved = applicationRepository.save(app);
+
+        auditLogService.logEvent(orgId, actorId, actorEmail, "LEAVE_APPLICATION_CANCELLED",
+                "Cancelled leave application " + saved.getApplicationNumber());
         return toResponse(saved, emp, lt);
     }
 

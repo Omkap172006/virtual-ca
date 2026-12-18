@@ -185,6 +185,66 @@ public class LeaveBalanceService {
         balanceRepository.save(bal);
     }
 
+    @Transactional
+    public void releasePending(UUID organizationId, Employee emp, LeaveType lt, int leaveYear, BigDecimal days) {
+        BigDecimal qty = scale(days);
+        LeaveBalance bal = getOrCreateForUpdate(organizationId, emp.getId(), lt.getId(), leaveYear);
+        BigDecimal nextPending = bal.getPendingDays().subtract(qty).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        bal.setPendingDays(nextPending);
+        balanceRepository.save(bal);
+    }
+
+    @Transactional
+    public void commitApprovalDebit(UUID organizationId, Employee emp, LeaveType lt, int leaveYear,
+                                    BigDecimal days, UUID applicationId, UUID actorId) {
+        BigDecimal qty = scale(days);
+        String refId = applicationId.toString();
+        LeaveBalance bal = getOrCreateForUpdate(organizationId, emp.getId(), lt.getId(), leaveYear);
+        if (txRepository.existsByOrganizationIdAndLeaveBalanceIdAndTransactionTypeAndReferenceId(
+                organizationId, bal.getId(), LeaveTransactionType.DEBIT, refId)) {
+            throw new IllegalStateException("Leave debit transaction already exists for application " + refId);
+        }
+        BigDecimal nextPending = bal.getPendingDays().subtract(qty).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal nextUsed = bal.getUsedDays().add(qty).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal nextClosing = bal.getOpeningBalance()
+                .add(bal.getAccruedDays())
+                .subtract(nextUsed)
+                .subtract(bal.getLapsedDays())
+                .setScale(2, RoundingMode.HALF_UP);
+        if (!lt.isAllowNegativeBalance() && nextClosing.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalStateException("Insufficient leave balance to approve application for " + lt.getCode());
+        }
+        bal.setPendingDays(nextPending);
+        bal.setUsedDays(nextUsed);
+        bal.setClosingBalance(nextClosing);
+        LeaveBalance saved = balanceRepository.save(bal);
+        appendTx(organizationId, saved, LeaveTransactionType.DEBIT, qty.negate(), "LEAVE_APPLICATION",
+                refId, "Approved leave debit", actorId);
+    }
+
+    @Transactional
+    public void reverseApprovedDebit(UUID organizationId, Employee emp, LeaveType lt, int leaveYear,
+                                     BigDecimal days, UUID applicationId, String reason, UUID actorId) {
+        BigDecimal qty = scale(days);
+        String refId = applicationId.toString();
+        LeaveBalance bal = getOrCreateForUpdate(organizationId, emp.getId(), lt.getId(), leaveYear);
+        if (txRepository.existsByOrganizationIdAndLeaveBalanceIdAndTransactionTypeAndReferenceId(
+                organizationId, bal.getId(), LeaveTransactionType.REVERSAL, refId)) {
+            throw new IllegalStateException("Leave reversal transaction already exists for application " + refId);
+        }
+        BigDecimal nextUsed = bal.getUsedDays().subtract(qty).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal nextClosing = bal.getOpeningBalance()
+                .add(bal.getAccruedDays())
+                .subtract(nextUsed)
+                .subtract(bal.getLapsedDays())
+                .setScale(2, RoundingMode.HALF_UP);
+        bal.setUsedDays(nextUsed);
+        bal.setClosingBalance(nextClosing);
+        LeaveBalance saved = balanceRepository.save(bal);
+        appendTx(organizationId, saved, LeaveTransactionType.REVERSAL, qty, "LEAVE_APPLICATION",
+                refId, reason != null && !reason.isBlank() ? reason.trim() : "Approved leave cancelled", actorId);
+    }
+
     private LeaveBalance getOrCreateForUpdate(UUID orgId, UUID empId, UUID leaveTypeId, int leaveYear) {
         return balanceRepository.findForUpdate(orgId, empId, leaveTypeId, leaveYear)
                 .orElseGet(() -> {

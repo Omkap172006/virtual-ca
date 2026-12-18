@@ -12,6 +12,7 @@ import {
   LeaveSession,
   LeaveTypeResponse,
 } from '../../types/hr';
+import LeaveStage15CPanels from './LeaveStage15CPanels';
 
 interface LeaveManagementViewProps {
   employees: EmployeeResponse[];
@@ -24,7 +25,7 @@ export const LeaveManagementView: React.FC<LeaveManagementViewProps> = ({ employ
   const { activeOrgId } = useAuth();
   const hrApi = useHrApi();
 
-  const [subTab, setSubTab] = useState<'types' | 'policies' | 'balances' | 'applications'>('types');
+  const [subTab, setSubTab] = useState<'types' | 'policies' | 'balances' | 'applications' | 'approvals' | 'holidays' | 'reports'>('types');
   const [saving, setSaving] = useState(false);
 
   const [types, setTypes] = useState<LeaveTypeResponse[]>([]);
@@ -233,6 +234,9 @@ export const LeaveManagementView: React.FC<LeaveManagementViewProps> = ({ employ
           { key: 'policies', label: t('leave.tabs.policies', 'Leave Policies') },
           { key: 'balances', label: t('leave.tabs.balances', 'Leave Balances') },
           { key: 'applications', label: t('leave.tabs.applications', 'Leave Applications') },
+          { key: 'approvals', label: t('leave.tabs.approvals', 'Approval Queue') },
+          { key: 'holidays', label: t('leave.tabs.holidays', 'Holiday Calendars') },
+          { key: 'reports', label: t('leave.tabs.reports', 'Reports & Exports') },
         ] as const).map((tab) => (
           <button
             key={tab.key}
@@ -485,6 +489,10 @@ export const LeaveManagementView: React.FC<LeaveManagementViewProps> = ({ employ
             </table>
           )}
         </div>
+      )}
+
+      {(subTab === 'approvals' || subTab === 'holidays' || subTab === 'reports') && (
+        <LeaveStage15CPanels mode={subTab} onError={onError} onSuccess={onSuccess} />
       )}
     </div>
   );

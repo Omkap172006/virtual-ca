@@ -10,8 +10,9 @@ import java.time.LocalDate;
 import java.util.Set;
 
 /**
- * Deterministic leave-day calculator supporting full days and 0.50 half-day increments.
- * Does not invent default weekends; optional excludedDaysOfWeek is applied only when explicitly supplied.
+ * Deterministic leave-day calculator supporting full days, 0.50 half-day increments,
+ * explicit excluded days of week, and configured holiday exclusions.
+ * Sandwich rules remain disabled by default; no default weekends are invented.
  */
 @Component
 public class LeaveDayCalculator {
@@ -24,7 +25,7 @@ public class LeaveDayCalculator {
                                     LeaveSession startSession,
                                     LeaveSession endSession,
                                     boolean allowHalfDay) {
-        return calculateDays(startDate, endDate, startSession, endSession, allowHalfDay, Set.of());
+        return calculateDays(startDate, endDate, startSession, endSession, allowHalfDay, Set.of(), Set.of());
     }
 
     public BigDecimal calculateDays(LocalDate startDate,
@@ -33,6 +34,16 @@ public class LeaveDayCalculator {
                                     LeaveSession endSession,
                                     boolean allowHalfDay,
                                     Set<DayOfWeek> excludedDaysOfWeek) {
+        return calculateDays(startDate, endDate, startSession, endSession, allowHalfDay, excludedDaysOfWeek, Set.of());
+    }
+
+    public BigDecimal calculateDays(LocalDate startDate,
+                                    LocalDate endDate,
+                                    LeaveSession startSession,
+                                    LeaveSession endSession,
+                                    boolean allowHalfDay,
+                                    Set<DayOfWeek> excludedDaysOfWeek,
+                                    Set<LocalDate> excludedHolidays) {
         if (startDate == null || endDate == null) {
             throw new IllegalArgumentException("Start date and end date are required");
         }
@@ -47,10 +58,11 @@ public class LeaveDayCalculator {
         }
 
         Set<DayOfWeek> excluded = excludedDaysOfWeek != null ? excludedDaysOfWeek : Set.of();
+        Set<LocalDate> holidays = excludedHolidays != null ? excludedHolidays : Set.of();
 
         if (startDate.equals(endDate)) {
-            if (excluded.contains(startDate.getDayOfWeek())) {
-                throw new IllegalArgumentException("Selected date falls on a non-working day");
+            if (excluded.contains(startDate.getDayOfWeek()) || holidays.contains(startDate)) {
+                throw new IllegalArgumentException("Selected date falls on a holiday or non-working day");
             }
             if (s == LeaveSession.FULL && e == LeaveSession.FULL) {
                 return ONE;
@@ -67,7 +79,6 @@ public class LeaveDayCalculator {
             throw new IllegalArgumentException("Invalid session combination for single-day leave: " + s + " to " + e);
         }
 
-        // Multi-day validation
         if (s == LeaveSession.FIRST_HALF) {
             throw new IllegalArgumentException("Multi-day leave cannot start with FIRST_HALF; use FULL or SECOND_HALF");
         }
@@ -78,7 +89,7 @@ public class LeaveDayCalculator {
         BigDecimal total = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         LocalDate cursor = startDate;
         while (!cursor.isAfter(endDate)) {
-            if (!excluded.contains(cursor.getDayOfWeek())) {
+            if (!excluded.contains(cursor.getDayOfWeek()) && !holidays.contains(cursor)) {
                 if (cursor.equals(startDate) && s == LeaveSession.SECOND_HALF) {
                     total = total.add(HALF);
                 } else if (cursor.equals(endDate) && e == LeaveSession.FIRST_HALF) {

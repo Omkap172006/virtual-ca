@@ -143,6 +143,26 @@ export const MyLeaveSection: React.FC<MyLeaveSectionProps> = ({ onError, onSucce
                       {t('submit', 'Submit')}
                     </button>
                   )}
+                  {(a.status === 'DRAFT' || a.status === 'SUBMITTED') && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={saving}
+                      onClick={async () => {
+                        if (!activeOrgId) return;
+                        setSaving(true); onError(null); onSuccess(null);
+                        try {
+                          await hrApi.cancelMyLeaveApplication(activeOrgId, a.id, 'Withdrawn by employee');
+                          onSuccess(t('leave.messages.appCancelled', 'Leave application cancelled.'));
+                          await loadMyLeave();
+                        } catch (err: unknown) {
+                          onError(err instanceof Error ? err.message : t('leave.errors.saveFailed', 'Operation failed'));
+                        } finally { setSaving(false); }
+                      }}
+                    >
+                      {t('cancel', 'Cancel')}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

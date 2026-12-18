@@ -3,6 +3,7 @@ package com.virtualca.controller;
 import com.virtualca.dto.hr.LeaveApplicationRequest;
 import com.virtualca.dto.hr.LeaveApplicationResponse;
 import com.virtualca.dto.hr.LeaveBalanceResponse;
+import com.virtualca.dto.hr.LeaveDecisionRequest;
 import com.virtualca.dto.hr.LeaveTypeResponse;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.hr.Employee;
@@ -129,5 +130,19 @@ public class LeaveSelfServiceController {
         Employee emp = resolveLinkedEmployee(orgId, principal.getId());
         return ResponseEntity.ok(
                 leaveApplicationService.submitApplication(orgId, appId, emp.getId(), principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/applications/{appId}/cancel")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<LeaveApplicationResponse> cancelMyApplication(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("appId") UUID appId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody(required = false) LeaveDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        Employee emp = resolveLinkedEmployee(orgId, principal.getId());
+        String reason = request != null ? request.getReason() : null;
+        return ResponseEntity.ok(
+                leaveApplicationService.cancelApplication(orgId, appId, reason, emp.getId(), principal.getId(), principal.getEmail()));
     }
 }

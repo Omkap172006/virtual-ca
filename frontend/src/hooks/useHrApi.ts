@@ -1059,6 +1059,81 @@ export const useHrApi = () => {
     [request]
   );
 
+  const approveLeaveApplication = useCallback(
+    async (orgId: string, appId: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/leave/applications/${appId}/approve?organizationId=${orgId}`),
+    [request]
+  );
+
+  const rejectLeaveApplication = useCallback(
+    async (orgId: string, appId: string, reason: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/leave/applications/${appId}/reject?organizationId=${orgId}`, { reason }),
+    [request]
+  );
+
+  const cancelLeaveApplication = useCallback(
+    async (orgId: string, appId: string, reason?: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/leave/applications/${appId}/cancel?organizationId=${orgId}`, reason ? { reason } : undefined),
+    [request]
+  );
+
+  const cancelMyLeaveApplication = useCallback(
+    async (orgId: string, appId: string, reason?: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/self-service/leave/applications/${appId}/cancel?organizationId=${orgId}`, reason ? { reason } : undefined),
+    [request]
+  );
+
+  const listHolidayCalendars = useCallback(
+    async (orgId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/leave/calendars?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createHolidayCalendar = useCallback(
+    async (orgId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/leave/calendars?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const addHolidayEntry = useCallback(
+    async (orgId: string, calendarId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/leave/calendars/${calendarId}/entries?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const deleteHolidayEntry = useCallback(
+    async (orgId: string, entryId: string): Promise<void> => {
+      await request('DELETE', `/api/hr/leave/calendars/entries/${entryId}?organizationId=${orgId}`);
+    },
+    [request]
+  );
+
+  const getLeaveBalanceSummaryReport = useCallback(
+    async (orgId: string, leaveYear: number): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/leave/reports/balances?organizationId=${orgId}&leaveYear=${leaveYear}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getLeaveDepartmentReport = useCallback(
+    async (orgId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/leave/reports/departments?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getLeaveEmployeeReport = useCallback(
+    async (orgId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/leave/reports/employees?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -1191,6 +1266,17 @@ export const useHrApi = () => {
       listMyLeaveApplications,
       createMyLeaveApplication,
       submitMyLeaveApplication,
+      approveLeaveApplication,
+      rejectLeaveApplication,
+      cancelLeaveApplication,
+      cancelMyLeaveApplication,
+      listHolidayCalendars,
+      createHolidayCalendar,
+      addHolidayEntry,
+      deleteHolidayEntry,
+      getLeaveBalanceSummaryReport,
+      getLeaveDepartmentReport,
+      getLeaveEmployeeReport,
     }),
     [
       listDepartments,
@@ -1323,6 +1409,17 @@ export const useHrApi = () => {
       listMyLeaveApplications,
       createMyLeaveApplication,
       submitMyLeaveApplication,
+      approveLeaveApplication,
+      rejectLeaveApplication,
+      cancelLeaveApplication,
+      cancelMyLeaveApplication,
+      listHolidayCalendars,
+      createHolidayCalendar,
+      addHolidayEntry,
+      deleteHolidayEntry,
+      getLeaveBalanceSummaryReport,
+      getLeaveDepartmentReport,
+      getLeaveEmployeeReport,
     ]
   );
 };
