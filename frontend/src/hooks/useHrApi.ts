@@ -20,7 +20,13 @@ import {
   EmployeeTaxRegimeSelectionRequest,
   EmployeeTaxRegimeSelectionResponse,
   EmploymentStatus,
+  ExpenseCategoryRequest,
+  ExpenseCategoryResponse,
+  ExpenseClaimRequest,
+  ExpenseClaimResponse,
+  ExpenseClaimStatus,
   PaginatedEmployees,
+  PaginatedExpenseClaims,
   PaginatedPayrollRegister,
   PayrollAccountingRecordResponse,
   PayrollAccrualPostRequest,
@@ -668,6 +674,110 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 14B: Expense Categories, Claims & Self-Service
+  const listExpenseCategories = useCallback(
+    async (orgId: string, activeOnly?: boolean): Promise<ExpenseCategoryResponse[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (activeOnly !== undefined) q.set('activeOnly', String(activeOnly));
+      const res = await request('GET', `/api/hr/expenses/categories?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createExpenseCategory = useCallback(
+    async (orgId: string, payload: ExpenseCategoryRequest): Promise<ExpenseCategoryResponse> =>
+      request('POST', `/api/hr/expenses/categories?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const updateExpenseCategory = useCallback(
+    async (orgId: string, categoryId: string, payload: ExpenseCategoryRequest): Promise<ExpenseCategoryResponse> =>
+      request('PUT', `/api/hr/expenses/categories/${categoryId}?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const setExpenseCategoryActive = useCallback(
+    async (orgId: string, categoryId: string, active: boolean): Promise<ExpenseCategoryResponse> =>
+      request('POST', `/api/hr/expenses/categories/${categoryId}/${active ? 'activate' : 'deactivate'}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const deleteExpenseCategory = useCallback(
+    async (orgId: string, categoryId: string): Promise<void> =>
+      request('DELETE', `/api/hr/expenses/categories/${categoryId}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const searchExpenseClaims = useCallback(
+    async (
+      orgId: string,
+      params?: { employeeId?: string; status?: ExpenseClaimStatus; fromDate?: string; toDate?: string; page?: number; size?: number }
+    ): Promise<PaginatedExpenseClaims> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (params?.employeeId) q.set('employeeId', params.employeeId);
+      if (params?.status) q.set('status', params.status);
+      if (params?.fromDate) q.set('fromDate', params.fromDate);
+      if (params?.toDate) q.set('toDate', params.toDate);
+      if (params?.page !== undefined) q.set('page', String(params.page));
+      if (params?.size !== undefined) q.set('size', String(params.size));
+      return request('GET', `/api/hr/expenses/claims?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const createExpenseClaim = useCallback(
+    async (orgId: string, payload: ExpenseClaimRequest): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/expenses/claims?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const updateExpenseClaim = useCallback(
+    async (orgId: string, claimId: string, payload: ExpenseClaimRequest): Promise<ExpenseClaimResponse> =>
+      request('PUT', `/api/hr/expenses/claims/${claimId}?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitExpenseClaim = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/expenses/claims/${claimId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listMyActiveExpenseCategories = useCallback(
+    async (orgId: string): Promise<ExpenseCategoryResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/expenses/categories?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listMyExpenseClaims = useCallback(
+    async (orgId: string): Promise<ExpenseClaimResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/expenses/claims?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createMyExpenseClaim = useCallback(
+    async (orgId: string, payload: Omit<ExpenseClaimRequest, 'employeeId'>): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/self-service/expenses/claims?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const updateMyExpenseClaim = useCallback(
+    async (orgId: string, claimId: string, payload: Omit<ExpenseClaimRequest, 'employeeId'>): Promise<ExpenseClaimResponse> =>
+      request('PUT', `/api/hr/self-service/expenses/claims/${claimId}?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitMyExpenseClaim = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/self-service/expenses/claims/${claimId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -751,6 +861,20 @@ export const useHrApi = () => {
       createMySelfServiceDeclaration,
       submitMySelfServiceDeclaration,
       listMySelfServiceTds,
+      listExpenseCategories,
+      createExpenseCategory,
+      updateExpenseCategory,
+      setExpenseCategoryActive,
+      deleteExpenseCategory,
+      searchExpenseClaims,
+      createExpenseClaim,
+      updateExpenseClaim,
+      submitExpenseClaim,
+      listMyActiveExpenseCategories,
+      listMyExpenseClaims,
+      createMyExpenseClaim,
+      updateMyExpenseClaim,
+      submitMyExpenseClaim,
     }),
     [
       listDepartments,
@@ -834,6 +958,20 @@ export const useHrApi = () => {
       createMySelfServiceDeclaration,
       submitMySelfServiceDeclaration,
       listMySelfServiceTds,
+      listExpenseCategories,
+      createExpenseCategory,
+      updateExpenseCategory,
+      setExpenseCategoryActive,
+      deleteExpenseCategory,
+      searchExpenseClaims,
+      createExpenseClaim,
+      updateExpenseClaim,
+      submitExpenseClaim,
+      listMyActiveExpenseCategories,
+      listMyExpenseClaims,
+      createMyExpenseClaim,
+      updateMyExpenseClaim,
+      submitMyExpenseClaim,
     ]
   );
 };

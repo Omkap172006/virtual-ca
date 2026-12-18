@@ -7,6 +7,7 @@ import PayrollRunsView from './hr/PayrollRunsView';
 import TaxTdsView from './hr/TaxTdsView';
 import PayrollReportsView from './hr/PayrollReportsView';
 import EmployeeSelfServiceView from './hr/EmployeeSelfServiceView';
+import ExpensesView from './hr/ExpensesView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -17,7 +18,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds' | 'reports';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds' | 'reports' | 'expenses';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -512,6 +513,13 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('reports')}
             >
               {t('payrollReports.tabs.reports', 'Reports & Exports')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'expenses' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('expenses')}
+            >
+              {t('expenses.tabs.expenses', 'Expenses')}
             </button>
           </div>
         </div>
@@ -1038,6 +1046,9 @@ export const Payroll: React.FC = () => {
       )}
       {activeTab === 'reports' && (
         <PayrollReportsView onError={setError} onSuccess={setSuccessMsg} />
+      )}
+      {activeTab === 'expenses' && (
+        <ExpensesView employees={employees} onError={setError} onSuccess={setSuccessMsg} />
       )}
     </div>
   );

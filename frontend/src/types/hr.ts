@@ -747,3 +747,92 @@ export interface PayrollAuditActivityRow {
   actorEmail?: string | null;
   createdAt: string;
 }
+
+export type ExpenseClaimStatus = 'DRAFT' | 'SUBMITTED';
+
+export interface ExpenseCategoryRequest {
+  code: string;
+  name: string;
+  description?: string;
+  glAccountId: string;
+  perClaimLimit?: number | null;
+  monthlyLimit?: number | null;
+  active: boolean;
+}
+
+export interface ExpenseCategoryResponse {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  glAccountId: string;
+  glAccountCode?: string | null;
+  glAccountName?: string | null;
+  perClaimLimit?: number | null;
+  monthlyLimit?: number | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ExpenseClaimLineRequest {
+  expenseCategoryId: string;
+  expenseDate: string;
+  merchantName?: string;
+  description?: string;
+  amount: number;
+  vendorGstin?: string;
+  gstAmount?: number | null;
+  invoiceReference?: string;
+}
+
+export interface ExpenseClaimLineResponse {
+  id: string;
+  expenseCategoryId: string;
+  categoryCode?: string | null;
+  categoryName?: string | null;
+  glAccountId: string;
+  expenseDate: string;
+  merchantName?: string | null;
+  description?: string | null;
+  amount: number;
+  vendorGstin?: string | null;
+  gstAmount?: number | null;
+  invoiceReference?: string | null;
+  displayOrder: number;
+}
+
+export interface ExpenseClaimRequest {
+  employeeId: string;
+  claimDate: string;
+  description?: string;
+  lines: ExpenseClaimLineRequest[];
+}
+
+export interface ExpenseClaimResponse {
+  id: string;
+  organizationId: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  claimNumber: string;
+  claimDate: string;
+  accountingPeriodId?: string | null;
+  description?: string | null;
+  totalAmount: number;
+  status: ExpenseClaimStatus;
+  submittedAt?: string | null;
+  version: number;
+  lines: ExpenseClaimLineResponse[];
+  createdAt?: string;
+}
+
+export interface PaginatedExpenseClaims {
+  content: ExpenseClaimResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}

@@ -8,6 +8,7 @@ import com.virtualca.service.hr.EmployeeSelfService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpHeaders;
@@ -19,6 +20,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -183,5 +185,89 @@ public class EmployeeSelfServiceController {
             @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(selfService.listMyTdsSummaries(orgId, principal.getId(), financialYear));
+    }
+
+    // ---- Stage 14B: Self-Service Expenses ----
+
+    @GetMapping("/expenses/categories")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<ExpenseCategoryResponse>> listActiveExpenseCategories(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(selfService.listActiveExpenseCategories(orgId, principal.getId()));
+    }
+
+    @GetMapping("/expenses/claims")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<ExpenseClaimResponse>> listMyExpenseClaims(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(selfService.listMyExpenseClaims(orgId, principal.getId()));
+    }
+
+    @GetMapping("/expenses/claims/{claimId}")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ExpenseClaimResponse> getMyExpenseClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(selfService.getMyExpenseClaim(orgId, principal.getId(), claimId));
+    }
+
+    @PostMapping("/expenses/claims")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ExpenseClaimResponse> createMyExpenseClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody SelfServiceExpenseClaimRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        ExpenseClaimRequest mapped = new ExpenseClaimRequest();
+        mapped.setClaimDate(request.getClaimDate());
+        mapped.setDescription(request.getDescription());
+        mapped.setLines(request.getLines());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(selfService.createMyExpenseClaim(orgId, principal.getId(), principal.getEmail(), mapped));
+    }
+
+    @PutMapping("/expenses/claims/{claimId}")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ExpenseClaimResponse> updateMyExpenseClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody SelfServiceExpenseClaimRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        ExpenseClaimRequest mapped = new ExpenseClaimRequest();
+        mapped.setClaimDate(request.getClaimDate());
+        mapped.setDescription(request.getDescription());
+        mapped.setLines(request.getLines());
+        return ResponseEntity.ok(
+                selfService.updateMyExpenseClaim(orgId, principal.getId(), principal.getEmail(), claimId, mapped));
+    }
+
+    @PostMapping("/expenses/claims/{claimId}/submit")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<ExpenseClaimResponse> submitMyExpenseClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(
+                selfService.submitMyExpenseClaim(orgId, principal.getId(), principal.getEmail(), claimId));
+    }
+
+    public static class SelfServiceExpenseClaimRequest {
+        @NotNull private LocalDate claimDate;
+        @Size(max = 500) private String description;
+        @NotEmpty @Valid private List<ExpenseClaimLineRequest> lines;
+        public LocalDate getClaimDate() { return claimDate; }
+        public void setClaimDate(LocalDate claimDate) { this.claimDate = claimDate; }
+        public String getDescription() { return description; }
+        public void setDescription(String description) { this.description = description; }
+        public List<ExpenseClaimLineRequest> getLines() { return lines; }
+        public void setLines(List<ExpenseClaimLineRequest> lines) { this.lines = lines; }
     }
 }

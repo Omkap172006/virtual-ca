@@ -26,6 +26,9 @@ public class EmployeeSelfService {
     private final PayrollExportService exportService;
     private final EmployeeTaxDeclarationService declarationService;
     private final PayrollTdsService tdsService;
+    private final ExpenseCategoryService expenseCategoryService;
+    private final ExpenseClaimService expenseClaimService;
+    private final ExpenseClaimRepository expenseClaimRepository;
     private final AuditLogService auditLogService;
 
     public EmployeeSelfService(EmployeeRepository employeeRepository,
@@ -40,6 +43,9 @@ public class EmployeeSelfService {
                                PayrollExportService exportService,
                                EmployeeTaxDeclarationService declarationService,
                                PayrollTdsService tdsService,
+                               ExpenseCategoryService expenseCategoryService,
+                               ExpenseClaimService expenseClaimService,
+                               ExpenseClaimRepository expenseClaimRepository,
                                AuditLogService auditLogService) {
         this.employeeRepository = employeeRepository;
         this.declarationRepository = declarationRepository;
@@ -53,6 +59,9 @@ public class EmployeeSelfService {
         this.exportService = exportService;
         this.declarationService = declarationService;
         this.tdsService = tdsService;
+        this.expenseCategoryService = expenseCategoryService;
+        this.expenseClaimService = expenseClaimService;
+        this.expenseClaimRepository = expenseClaimRepository;
         this.auditLogService = auditLogService;
     }
 
@@ -195,5 +204,60 @@ public class EmployeeSelfService {
     public List<PayrollTdsCalculationResponse> listMyTdsSummaries(UUID orgId, UUID userId, String financialYear) {
         Employee e = resolveLinkedEmployee(orgId, userId);
         return tdsService.listEmployeeHistory(orgId, e.getId(), financialYear);
+    }
+
+    // ---- Stage 14B: Self-Service Expenses ----
+
+    @Transactional(readOnly = true)
+    public List<ExpenseCategoryResponse> listActiveExpenseCategories(UUID orgId, UUID userId) {
+        resolveLinkedEmployee(orgId, userId);
+        return expenseCategoryService.list(orgId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseClaimResponse> listMyExpenseClaims(UUID orgId, UUID userId) {
+        Employee e = resolveLinkedEmployee(orgId, userId);
+        return expenseClaimService.listForEmployee(orgId, e.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public ExpenseClaimResponse getMyExpenseClaim(UUID orgId, UUID userId, UUID claimId) {
+        Employee e = resolveLinkedEmployee(orgId, userId);
+        ExpenseClaim claim = expenseClaimRepository.findByIdAndOrganizationId(claimId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (!e.getId().equals(claim.getEmployeeId())) {
+            throw new ResourceNotFoundException("Expense claim not found");
+        }
+        return expenseClaimService.getById(orgId, claimId);
+    }
+
+    @Transactional
+    public ExpenseClaimResponse createMyExpenseClaim(UUID orgId, UUID userId, String actorEmail, ExpenseClaimRequest request) {
+        Employee e = resolveLinkedEmployee(orgId, userId);
+        request.setEmployeeId(e.getId());
+        return expenseClaimService.createDraft(orgId, request, userId, actorEmail);
+    }
+
+    @Transactional
+    public ExpenseClaimResponse updateMyExpenseClaim(UUID orgId, UUID userId, String actorEmail, UUID claimId, ExpenseClaimRequest request) {
+        Employee e = resolveLinkedEmployee(orgId, userId);
+        ExpenseClaim claim = expenseClaimRepository.findByIdAndOrganizationIdForUpdate(claimId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (!e.getId().equals(claim.getEmployeeId())) {
+            throw new ResourceNotFoundException("Expense claim not found");
+        }
+        request.setEmployeeId(e.getId());
+        return expenseClaimService.updateDraft(orgId, claimId, request, userId, actorEmail);
+    }
+
+    @Transactional
+    public ExpenseClaimResponse submitMyExpenseClaim(UUID orgId, UUID userId, String actorEmail, UUID claimId) {
+        Employee e = resolveLinkedEmployee(orgId, userId);
+        ExpenseClaim claim = expenseClaimRepository.findByIdAndOrganizationIdForUpdate(claimId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (!e.getId().equals(claim.getEmployeeId())) {
+            throw new ResourceNotFoundException("Expense claim not found");
+        }
+        return expenseClaimService.submitClaim(orgId, claimId, userId, actorEmail);
     }
 }

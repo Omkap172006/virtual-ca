@@ -8,6 +8,9 @@ import {
   EmployeeSalaryStatementResponse,
   EmployeeTaxDeclarationResponse,
   EmployeeTaxRegimeSelectionResponse,
+  ExpenseCategoryResponse,
+  ExpenseClaimLineRequest,
+  ExpenseClaimResponse,
   PayrollRunResponse,
   PayrollTdsCalculationResponse,
   TaxDeclarationCategoryType,
@@ -44,6 +47,16 @@ export const EmployeeSelfServiceView: React.FC = () => {
   const [declAmount, setDeclAmount] = useState('');
   const [declDesc, setDeclDesc] = useState('');
 
+  // Stage 14B: My Expenses
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryResponse[]>([]);
+  const [myClaims, setMyClaims] = useState<ExpenseClaimResponse[]>([]);
+  const [editingClaimId, setEditingClaimId] = useState<string | null>(null);
+  const [expDate, setExpDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expDesc, setExpDesc] = useState('');
+  const [expLines, setExpLines] = useState<ExpenseClaimLineRequest[]>([
+    { expenseCategoryId: '', expenseDate: new Date().toISOString().slice(0, 10), merchantName: '', amount: 0 },
+  ]);
+
   const loadSelfService = useCallback(async () => {
     if (!activeOrgId) return;
     setLoading(true);
@@ -52,24 +65,64 @@ export const EmployeeSelfServiceView: React.FC = () => {
       const prof = await hrApi.getMySelfServiceProfile(activeOrgId);
       setProfile(prof);
       setUnlinked(false);
-      const [sal, slips, regs, decls, tds] = await Promise.all([
+      const [sal, slips, regs, decls, tds, expCats, claims] = await Promise.all([
         hrApi.getMySelfServiceSalary(activeOrgId),
         hrApi.listMySelfServicePayslips(activeOrgId),
         hrApi.getMySelfServiceRegimes(activeOrgId),
         hrApi.listMySelfServiceDeclarations(activeOrgId, financialYear),
         hrApi.listMySelfServiceTds(activeOrgId, financialYear),
+        hrApi.listMyActiveExpenseCategories(activeOrgId).catch(() => []),
+        hrApi.listMyExpenseClaims(activeOrgId).catch(() => []),
       ]);
       setAssignments(sal);
       setPayslips(slips);
       setRegimes(regs);
       setDeclarations(decls);
       setTdsSummaries(tds);
+      setExpenseCategories(expCats);
+      setMyClaims(claims);
     } catch {
       setUnlinked(true);
     } finally {
       setLoading(false);
     }
   }, [activeOrgId, financialYear, hrApi]);
+
+  const handleSaveMyClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId) return;
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const payload = { claimDate: expDate, description: expDesc.trim() || undefined, lines: expLines };
+      if (editingClaimId) {
+        await hrApi.updateMyExpenseClaim(activeOrgId, editingClaimId, payload);
+        setSuccessMsg(t('expenses.messages.claimUpdated', 'Draft expense claim updated.'));
+      } else {
+        await hrApi.createMyExpenseClaim(activeOrgId, payload);
+        setSuccessMsg(t('expenses.messages.claimCreated', 'Draft expense claim created.'));
+      }
+      setEditingClaimId(null);
+      setExpDesc('');
+      setExpLines([{ expenseCategoryId: '', expenseDate: expDate, merchantName: '', amount: 0 }]);
+      await loadSelfService();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save expense claim');
+    }
+  };
+
+  const handleSubmitMyClaim = async (claimId: string) => {
+    if (!activeOrgId) return;
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await hrApi.submitMyExpenseClaim(activeOrgId, claimId);
+      setSuccessMsg(t('expenses.messages.claimSubmitted', 'Expense claim submitted.'));
+      await loadSelfService();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to submit expense claim');
+    }
+  };
 
   useEffect(() => {
     loadSelfService();
@@ -263,6 +316,120 @@ export const EmployeeSelfServiceView: React.FC = () => {
             <strong>{t('tds.calc.annualTax', 'Annual Estimated Tax')}:</strong> {formatInr(tdsSummaries[0].annualEstimatedTax)} ·{' '}
             <strong>{t('tds.calc.suggestedMonthly', 'Suggested Monthly TDS')}:</strong> {formatInr(tdsSummaries[0].suggestedMonthlyTds)}
           </div>
+        )}
+      </div>
+
+      {/* My Expenses */}
+      <div className="content-card">
+        <h2 style={{ marginTop: 0 }}>{t('expenses.selfService.title', 'My Expenses')}</h2>
+        <form onSubmit={handleSaveMyClaim} style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <input type="date" aria-label="My Claim Date" value={expDate} onChange={(e) => setExpDate(e.target.value)} required />
+            <input type="text" placeholder="Claim description" value={expDesc} onChange={(e) => setExpDesc(e.target.value)} style={{ flex: 1 }} />
+          </div>
+          {expLines.map((l, idx) => (
+            <div key={idx} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                aria-label={`My Expense Category ${idx + 1}`}
+                value={l.expenseCategoryId}
+                onChange={(e) => {
+                  const next = [...expLines];
+                  next[idx] = { ...next[idx], expenseCategoryId: e.target.value };
+                  setExpLines(next);
+                }}
+                required
+              >
+                <option value="">{t('select', 'Select Category...')}</option>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.code} - {c.name}</option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={l.expenseDate}
+                onChange={(e) => {
+                  const next = [...expLines];
+                  next[idx] = { ...next[idx], expenseDate: e.target.value };
+                  setExpLines(next);
+                }}
+                required
+              />
+              <input
+                type="text"
+                placeholder="Merchant"
+                value={l.merchantName || ''}
+                onChange={(e) => {
+                  const next = [...expLines];
+                  next[idx] = { ...next[idx], merchantName: e.target.value };
+                  setExpLines(next);
+                }}
+              />
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                placeholder="Amount"
+                aria-label={`My Expense Amount ${idx + 1}`}
+                value={l.amount || ''}
+                onChange={(e) => {
+                  const next = [...expLines];
+                  next[idx] = { ...next[idx], amount: Number(e.target.value) };
+                  setExpLines(next);
+                }}
+                required
+              />
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setExpLines([...expLines, { expenseCategoryId: '', expenseDate: expDate, merchantName: '', amount: 0 }])}>
+              {t('expenses.lines.add', '+ Add Line')}
+            </button>
+            <button type="submit" className="btn-primary btn-sm">
+              {editingClaimId ? t('expenses.claims.updateDraft', 'Update Draft Claim') : t('expenses.claims.saveDraft', 'Save Draft Claim')}
+            </button>
+          </div>
+        </form>
+
+        {myClaims.length > 0 && (
+          <table className="data-table">
+            <thead><tr><th>Claim #</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              {myClaims.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.claimNumber}</td>
+                  <td>{c.claimDate}</td>
+                  <td><strong>{formatInr(c.totalAmount)}</strong></td>
+                  <td>{c.status}</td>
+                  <td>
+                    {c.status === 'DRAFT' && (
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => {
+                            setEditingClaimId(c.id);
+                            setExpDate(c.claimDate);
+                            setExpDesc(c.description || '');
+                            setExpLines(c.lines.map((ln) => ({
+                              expenseCategoryId: ln.expenseCategoryId,
+                              expenseDate: ln.expenseDate,
+                              merchantName: ln.merchantName || '',
+                              amount: ln.amount,
+                            })));
+                          }}
+                        >
+                          {t('edit', 'Edit')}
+                        </button>
+                        <button type="button" className="btn-primary btn-sm" onClick={() => handleSubmitMyClaim(c.id)}>
+                          {t('submit', 'Submit')}
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </div>
