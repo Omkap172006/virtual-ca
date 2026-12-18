@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,8 @@ import java.util.UUID;
 public interface ExpenseAccountingRecordRepository extends JpaRepository<ExpenseAccountingRecord, UUID> {
 
     Optional<ExpenseAccountingRecord> findByOrganizationIdAndExpenseClaimId(UUID organizationId, UUID expenseClaimId);
+
+    List<ExpenseAccountingRecord> findByOrganizationIdAndExpenseClaimIdIn(UUID organizationId, Collection<UUID> expenseClaimIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM ExpenseAccountingRecord r WHERE r.organizationId = :orgId AND r.expenseClaimId = :claimId")

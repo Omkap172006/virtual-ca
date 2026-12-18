@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,4 +49,14 @@ public interface ExpenseReimbursementAllocationRepository extends JpaRepository<
               AND a.status = com.virtualca.model.hr.ExpenseReimbursementStatus.POSTED
             """)
     BigDecimal sumEffectivePaidByClaim(@Param("orgId") UUID organizationId, @Param("claimId") UUID claimId);
+
+    @Query("""
+            SELECT a.expenseClaimId, COALESCE(SUM(a.paymentAmount), 0)
+            FROM ExpenseReimbursementAllocation a
+            WHERE a.organizationId = :orgId
+              AND a.expenseClaimId IN :claimIds
+              AND a.status = com.virtualca.model.hr.ExpenseReimbursementStatus.POSTED
+            GROUP BY a.expenseClaimId
+            """)
+    List<Object[]> sumEffectivePaidByClaimIds(@Param("orgId") UUID organizationId, @Param("claimIds") Collection<UUID> claimIds);
 }

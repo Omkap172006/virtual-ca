@@ -69,11 +69,8 @@ public class ExpenseClaimService {
         Map<UUID, ExpenseCategory> catMap = categoryRepository.findByOrganizationIdOrderByCodeAsc(organizationId)
                 .stream().collect(Collectors.toMap(ExpenseCategory::getId, c -> c));
 
-        List<ExpenseClaimResponse> content = claimPage.getContent().stream()
-                .map(c -> toResponse(c, empMap.get(c.getEmployeeId()),
-                        lineRepository.findByOrganizationIdAndExpenseClaimIdOrderByDisplayOrderAsc(organizationId, c.getId()),
-                        catMap))
-                .toList();
+        List<ExpenseClaim> claims = claimPage.getContent();
+        List<ExpenseClaimResponse> content = mapClaimsBatch(organizationId, claims, empMap, catMap);
 
         return new PaginatedResponse<>(content, claimPage.getNumber(), claimPage.getSize(),
                 claimPage.getTotalElements(), claimPage.getTotalPages(), claimPage.isLast());
@@ -85,11 +82,46 @@ public class ExpenseClaimService {
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
         Map<UUID, ExpenseCategory> catMap = categoryRepository.findByOrganizationIdOrderByCodeAsc(organizationId)
                 .stream().collect(Collectors.toMap(ExpenseCategory::getId, c -> c));
-        return claimRepository.findByOrganizationIdAndEmployeeIdOrderByClaimDateDescCreatedAtDesc(organizationId, employeeId)
+        List<ExpenseClaim> claims = claimRepository.findByOrganizationIdAndEmployeeIdOrderByClaimDateDescCreatedAtDesc(organizationId, employeeId);
+        return mapClaimsBatch(organizationId, claims, Map.of(emp.getId(), emp), catMap);
+    }
+
+    private List<ExpenseClaimResponse> mapClaimsBatch(UUID organizationId,
+                                                      List<ExpenseClaim> claims,
+                                                      Map<UUID, Employee> empMap,
+                                                      Map<UUID, ExpenseCategory> catMap) {
+        if (claims.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> claimIds = claims.stream().map(ExpenseClaim::getId).toList();
+        Map<UUID, List<ExpenseClaimLine>> linesByClaim = lineRepository
+                .findByOrganizationIdAndExpenseClaimIdInOrderByExpenseClaimIdAscDisplayOrderAsc(organizationId, claimIds)
                 .stream()
-                .map(c -> toResponse(c, emp,
-                        lineRepository.findByOrganizationIdAndExpenseClaimIdOrderByDisplayOrderAsc(organizationId, c.getId()),
-                        catMap))
+                .collect(Collectors.groupingBy(ExpenseClaimLine::getExpenseClaimId));
+
+        Map<UUID, BigDecimal> accruedByClaim = new HashMap<>();
+        if (accountingRecordRepository != null) {
+            for (ExpenseAccountingRecord rec : accountingRecordRepository.findByOrganizationIdAndExpenseClaimIdIn(organizationId, claimIds)) {
+                if (rec.getAccountingStatus() == ExpenseAccountingStatus.POSTED) {
+                    accruedByClaim.put(rec.getExpenseClaimId(), rec.getAccruedAmount());
+                }
+            }
+        }
+        Map<UUID, BigDecimal> paidByClaim = new HashMap<>();
+        if (reimbursementAllocationRepository != null) {
+            for (Object[] row : reimbursementAllocationRepository.sumEffectivePaidByClaimIds(organizationId, claimIds)) {
+                paidByClaim.put((UUID) row[0], row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
+            }
+        }
+
+        return claims.stream()
+                .map(c -> toResponseWithTotals(
+                        c,
+                        empMap.get(c.getEmployeeId()),
+                        linesByClaim.getOrDefault(c.getId(), List.of()),
+                        catMap,
+                        accruedByClaim.getOrDefault(c.getId(), BigDecimal.ZERO),
+                        paidByClaim.getOrDefault(c.getId(), BigDecimal.ZERO)))
                 .toList();
     }
 
@@ -435,9 +467,42 @@ public class ExpenseClaimService {
                 ? reimbursementAllocationRepository.sumEffectivePaidByClaim(c.getOrganizationId(), c.getId())
                 : BigDecimal.ZERO;
         if (paid == null) paid = BigDecimal.ZERO;
-        BigDecimal outstanding = accrued.subtract(paid).max(BigDecimal.ZERO);
-        r.setAccruedAmount(accrued);
-        r.setPaidAmount(paid);
+        return toResponseWithTotals(c, emp, lines, catMap, accrued, paid);
+    }
+
+    private ExpenseClaimResponse toResponseWithTotals(ExpenseClaim c, Employee emp,
+                                                      List<ExpenseClaimLine> lines,
+                                                      Map<UUID, ExpenseCategory> catMap,
+                                                      BigDecimal accrued,
+                                                      BigDecimal paid) {
+        ExpenseClaimResponse r = new ExpenseClaimResponse();
+        r.setId(c.getId());
+        r.setOrganizationId(c.getOrganizationId());
+        r.setEmployeeId(c.getEmployeeId());
+        r.setEmployeeCode(emp != null ? emp.getEmployeeCode() : null);
+        r.setEmployeeName(emp != null ? emp.getFirstName() + " " + emp.getLastName() : null);
+        r.setClaimNumber(c.getClaimNumber());
+        r.setClaimDate(c.getClaimDate());
+        r.setAccountingPeriodId(c.getAccountingPeriodId());
+        r.setDescription(c.getDescription());
+        r.setTotalAmount(c.getTotalAmount());
+        r.setStatus(c.getStatus());
+        r.setSubmittedAt(c.getSubmittedAt());
+        r.setApprovedBy(c.getApprovedBy());
+        r.setApprovedAt(c.getApprovedAt());
+        r.setRejectedBy(c.getRejectedBy());
+        r.setRejectedAt(c.getRejectedAt());
+        r.setRejectionReason(c.getRejectionReason());
+        r.setCancelledBy(c.getCancelledBy());
+        r.setCancelledAt(c.getCancelledAt());
+        r.setCancellationReason(c.getCancellationReason());
+        r.setAccruedAt(c.getAccruedAt());
+
+        BigDecimal safeAccrued = accrued != null ? accrued : BigDecimal.ZERO;
+        BigDecimal safePaid = paid != null ? paid : BigDecimal.ZERO;
+        BigDecimal outstanding = safeAccrued.subtract(safePaid).max(BigDecimal.ZERO);
+        r.setAccruedAmount(safeAccrued);
+        r.setPaidAmount(safePaid);
         r.setOutstandingAmount(outstanding);
 
         r.setVersion(c.getVersion());

@@ -12,6 +12,7 @@ import {
   ExpenseClaimStatus,
   ExpenseReimbursementAllocationResponse,
 } from '../../types/hr';
+import ExpenseReportsView from './ExpenseReportsView';
 
 interface ExpensesViewProps {
   employees: EmployeeResponse[];
@@ -29,7 +30,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ employees, onError, 
   const { activeOrgId } = useAuth();
   const hrApi = useHrApi();
 
-  const [activeSubTab, setActiveSubTab] = useState<'register' | 'approvals' | 'accounting' | 'reimbursements'>('register');
+  const [activeSubTab, setActiveSubTab] = useState<'register' | 'approvals' | 'accounting' | 'reimbursements' | 'reports'>('register');
   const [saving, setSaving] = useState(false);
   const [loadingWorkbenches, setLoadingWorkbenches] = useState(false);
   const [categories, setCategories] = useState<ExpenseCategoryResponse[]>([]);
@@ -390,6 +391,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ employees, onError, 
             { key: 'approvals', label: t('expenses.tabs.approvals', 'Approval Queue') },
             { key: 'accounting', label: t('expenses.tabs.accounting', 'Accounting Workbench') },
             { key: 'reimbursements', label: t('expenses.tabs.reimbursements', 'Reimbursement Workbench') },
+            { key: 'reports', label: t('expenses.tabs.reports', 'Reports & Reconciliation') },
           ] as const
         ).map((tab) => (
           <button
@@ -1065,6 +1067,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ employees, onError, 
             )}
           </div>
         </div>
+      )}
+      {activeSubTab === 'reports' && (
+        <ExpenseReportsView employees={employees} categories={categories} onError={onError} />
       )}
     </div>
   );

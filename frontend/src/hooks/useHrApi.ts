@@ -21,17 +21,22 @@ import {
   EmployeeTaxRegimeSelectionResponse,
   EmploymentStatus,
   ExpenseAccountingRecordResponse,
+  ExpenseAccountingReconciliationResponse,
   ExpenseAccrualRequest,
+  ExpenseAgingReportResponse,
   ExpenseCategoryRequest,
   ExpenseCategoryResponse,
   ExpenseClaimRequest,
   ExpenseClaimResponse,
   ExpenseClaimStatus,
   ExpenseDecisionRequest,
+  ExpenseGroupReportRow,
   ExpenseReconciliationSummaryResponse,
   ExpenseReimbursementAllocationResponse,
   ExpenseReimbursementRequest,
+  ExpenseSummaryReportResponse,
   PaginatedEmployees,
+  PaginatedExpenseClaimRegister,
   PaginatedExpenseClaims,
   PaginatedPayrollRegister,
   PayrollAccountingRecordResponse,
@@ -862,6 +867,72 @@ export const useHrApi = () => {
     [request]
   );
 
+  const getExpenseReportSummary = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseSummaryReportResponse> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      return request('GET', `/api/hr/expenses/reports/summary?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getExpenseCategoryReport = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseGroupReportRow[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      const res = await request('GET', `/api/hr/expenses/reports/categories?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getExpenseEmployeeReport = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseGroupReportRow[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      const res = await request('GET', `/api/hr/expenses/reports/employees?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getExpenseDepartmentReport = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseGroupReportRow[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      const res = await request('GET', `/api/hr/expenses/reports/departments?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getExpenseClaimRegister = useCallback(
+    async (orgId: string, params?: Record<string, string | number | undefined>): Promise<PaginatedExpenseClaimRegister> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
+      return request('GET', `/api/hr/expenses/reports/register?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getExpenseAgingReport = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseAgingReportResponse> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      return request('GET', `/api/hr/expenses/reports/aging?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getExpenseAccountingReconciliation = useCallback(
+    async (orgId: string, params?: Record<string, string | undefined>): Promise<ExpenseAccountingReconciliationResponse> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+      return request('GET', `/api/hr/expenses/reports/reconciliation?${q.toString()}`);
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -971,6 +1042,13 @@ export const useHrApi = () => {
       getExpenseReconciliationSummary,
       createExpenseReimbursement,
       reverseExpensePaymentVoucher,
+      getExpenseReportSummary,
+      getExpenseCategoryReport,
+      getExpenseEmployeeReport,
+      getExpenseDepartmentReport,
+      getExpenseClaimRegister,
+      getExpenseAgingReport,
+      getExpenseAccountingReconciliation,
     }),
     [
       listDepartments,
@@ -1080,6 +1158,13 @@ export const useHrApi = () => {
       getExpenseReconciliationSummary,
       createExpenseReimbursement,
       reverseExpensePaymentVoucher,
+      getExpenseReportSummary,
+      getExpenseCategoryReport,
+      getExpenseEmployeeReport,
+      getExpenseDepartmentReport,
+      getExpenseClaimRegister,
+      getExpenseAgingReport,
+      getExpenseAccountingReconciliation,
     ]
   );
 };

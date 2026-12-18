@@ -942,3 +942,108 @@ export interface ExpenseReconciliationSummaryResponse {
   totalPaidAmount: number;
   outstandingPayable: number;
 }
+
+export interface ExpenseSummaryReportResponse {
+  totalClaimsSubmitted: number;
+  totalClaimsApproved: number;
+  totalClaimsRejected: number;
+  totalClaimsAccrued: number;
+  totalClaimsPartiallyPaid: number;
+  totalClaimsPaid: number;
+  totalSubmittedAmount: number;
+  totalApprovedAmount: number;
+  totalAccruedAmount: number;
+  totalPaidAmount: number;
+  totalOutstandingPayable: number;
+  totalReversedAccrualsCount: number;
+  totalReversedAccrualsAmount: number;
+  totalReversedPaymentsCount: number;
+  totalReversedPaymentsAmount: number;
+}
+
+export interface ExpenseGroupReportRow {
+  groupId?: string | null;
+  groupCode: string;
+  groupName: string;
+  secondaryLabel?: string | null;
+  employeeCount: number;
+  claimCount: number;
+  submittedAmount: number;
+  approvedAmount: number;
+  accruedAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+}
+
+export interface ExpenseClaimRegisterRow {
+  claimId: string;
+  claimNumber: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName: string;
+  claimDate: string;
+  submittedAt?: string | null;
+  totalAmount: number;
+  status: ExpenseClaimStatus;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
+  accountingStatus?: ExpenseAccountingStatus | null;
+  journalEntryNumber?: string | null;
+  accruedAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  paymentStatus: string;
+}
+
+export interface PaginatedExpenseClaimRegister {
+  content: ExpenseClaimRegisterRow[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface ExpenseAgingBucketRow {
+  bucketLabel: string;
+  claimCount: number;
+  outstandingAmount: number;
+}
+
+export interface ExpenseAgingReportResponse {
+  asOfDate: string;
+  agingBasis: string;
+  totalOutstandingPayable: number;
+  buckets: ExpenseAgingBucketRow[];
+  claims: ExpenseClaimRegisterRow[];
+}
+
+export interface ExpenseReconciliationMismatchRow {
+  claimId: string;
+  claimNumber: string;
+  claimStatus: ExpenseClaimStatus;
+  accountingStatus?: ExpenseAccountingStatus | null;
+  claimTotal: number;
+  accruedAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  issueType: string;
+  issueDescription: string;
+}
+
+export interface ExpenseAccountingReconciliationResponse {
+  approvedAwaitingAccrualCount: number;
+  approvedAwaitingAccrualAmount: number;
+  postedAccrualsCount: number;
+  postedAccrualsAmount: number;
+  reversedAccrualsCount: number;
+  reversedAccrualsAmount: number;
+  postedAllocationsCount: number;
+  postedAllocationsAmount: number;
+  reversedAllocationsCount: number;
+  reversedAllocationsAmount: number;
+  outstandingPayable: number;
+  mismatches: ExpenseReconciliationMismatchRow[];
+}
