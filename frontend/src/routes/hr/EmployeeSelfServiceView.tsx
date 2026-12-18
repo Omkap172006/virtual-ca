@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useHrApi } from '../../hooks/useHrApi';
 import MyLeaveSection from './MyLeaveSection';
+import MyAttendanceSection from './MyAttendanceSection';
 import {
   EmployeeResponse,
   EmployeeSalaryAssignmentResponse,
@@ -434,6 +435,7 @@ export const EmployeeSelfServiceView: React.FC = () => {
         )}
       </div>
       <MyLeaveSection onError={setError} onSuccess={setSuccessMsg} />
+      <MyAttendanceSection />
     </div>
   );
 };

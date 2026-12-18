@@ -1134,6 +1134,136 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 15D: Work Shifts & Attendance Foundation
+  const listWorkShifts = useCallback(
+    async (orgId: string, activeOnly?: boolean): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (activeOnly !== undefined) q.set('activeOnly', String(activeOnly));
+      const res = await request('GET', `/api/hr/shifts?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createWorkShift = useCallback(
+    async (orgId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/shifts?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const updateWorkShift = useCallback(
+    async (orgId: string, id: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('PUT', `/api/hr/shifts/${id}?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const setWorkShiftActive = useCallback(
+    async (orgId: string, id: string, active: boolean): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/shifts/${id}/${active ? 'activate' : 'deactivate'}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listShiftAssignments = useCallback(
+    async (orgId: string, employeeId?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (employeeId) q.set('employeeId', employeeId);
+      const res = await request('GET', `/api/hr/shifts/assignments?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const assignWorkShift = useCallback(
+    async (orgId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/shifts/assignments?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const endShiftAssignment = useCallback(
+    async (orgId: string, assignmentId: string, effectiveTo: string): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/shifts/assignments/${assignmentId}/end?organizationId=${orgId}&effectiveTo=${effectiveTo}`),
+    [request]
+  );
+
+  const createAttendanceRecord = useCallback(
+    async (orgId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/attendance?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const updateAttendanceRecord = useCallback(
+    async (orgId: string, id: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('PUT', `/api/hr/attendance/${id}?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const getDailyAttendance = useCallback(
+    async (orgId: string, date: string, departmentId?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, date });
+      if (departmentId) q.set('departmentId', departmentId);
+      const res = await request('GET', `/api/hr/attendance/daily?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getEmployeeAttendance = useCallback(
+    async (orgId: string, employeeId: string, startDate: string, endDate: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, startDate, endDate });
+      const res = await request('GET', `/api/hr/attendance/employee/${employeeId}?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getMonthlyAttendanceSummary = useCallback(
+    async (orgId: string, year: number, month: number, employeeId?: string, departmentId?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, year: String(year), month: String(month) });
+      if (employeeId) q.set('employeeId', employeeId);
+      if (departmentId) q.set('departmentId', departmentId);
+      const res = await request('GET', `/api/hr/attendance/summary?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const syncAttendanceLeaveHolidays = useCallback(
+    async (orgId: string, startDate: string, endDate: string, employeeId?: string): Promise<Record<string, unknown>> => {
+      const q = new URLSearchParams({ organizationId: orgId, startDate, endDate });
+      if (employeeId) q.set('employeeId', employeeId);
+      return request('POST', `/api/hr/attendance/sync?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getMyAttendanceHistory = useCallback(
+    async (orgId: string, startDate: string, endDate: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, startDate, endDate });
+      const res = await request('GET', `/api/hr/self-service/attendance/history?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getMyAttendanceSummary = useCallback(
+    async (orgId: string, year: number, month: number): Promise<Record<string, unknown>> =>
+      request('GET', `/api/hr/self-service/attendance/summary?organizationId=${orgId}&year=${year}&month=${month}`),
+    [request]
+  );
+
+  const getMyAssignedShift = useCallback(
+    async (orgId: string, date?: string): Promise<Record<string, unknown> | null> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (date) q.set('date', date);
+      try {
+        return await request('GET', `/api/hr/self-service/attendance/shift?${q.toString()}`);
+      } catch {
+        return null;
+      }
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -1277,6 +1407,22 @@ export const useHrApi = () => {
       getLeaveBalanceSummaryReport,
       getLeaveDepartmentReport,
       getLeaveEmployeeReport,
+      listWorkShifts,
+      createWorkShift,
+      updateWorkShift,
+      setWorkShiftActive,
+      listShiftAssignments,
+      assignWorkShift,
+      endShiftAssignment,
+      createAttendanceRecord,
+      updateAttendanceRecord,
+      getDailyAttendance,
+      getEmployeeAttendance,
+      getMonthlyAttendanceSummary,
+      syncAttendanceLeaveHolidays,
+      getMyAttendanceHistory,
+      getMyAttendanceSummary,
+      getMyAssignedShift,
     }),
     [
       listDepartments,
@@ -1420,6 +1566,22 @@ export const useHrApi = () => {
       getLeaveBalanceSummaryReport,
       getLeaveDepartmentReport,
       getLeaveEmployeeReport,
+      listWorkShifts,
+      createWorkShift,
+      updateWorkShift,
+      setWorkShiftActive,
+      listShiftAssignments,
+      assignWorkShift,
+      endShiftAssignment,
+      createAttendanceRecord,
+      updateAttendanceRecord,
+      getDailyAttendance,
+      getEmployeeAttendance,
+      getMonthlyAttendanceSummary,
+      syncAttendanceLeaveHolidays,
+      getMyAttendanceHistory,
+      getMyAttendanceSummary,
+      getMyAssignedShift,
     ]
   );
 };
