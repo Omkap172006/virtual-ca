@@ -1323,6 +1323,35 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 15F: Payroll Attendance Policy & Snapshots
+  const getPayrollAttendancePolicy = useCallback(
+    async (orgId: string): Promise<Record<string, unknown>> =>
+      request('GET', `/api/hr/payroll/attendance/policy?organizationId=${orgId}`),
+    [request]
+  );
+
+  const savePayrollAttendancePolicy = useCallback(
+    async (orgId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('PUT', `/api/hr/payroll/attendance/policy?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listPayrollAttendanceSnapshots = useCallback(
+    async (orgId: string, runId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/payroll/attendance/runs/${runId}/snapshots?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const refreshPayrollAttendanceSnapshots = useCallback(
+    async (orgId: string, runId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('POST', `/api/hr/payroll/attendance/runs/${runId}/snapshots/refresh?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -1489,6 +1518,10 @@ export const useHrApi = () => {
       correctAttendanceRecord,
       listAttendanceCorrections,
       getAttendanceReport,
+      getPayrollAttendancePolicy,
+      savePayrollAttendancePolicy,
+      listPayrollAttendanceSnapshots,
+      refreshPayrollAttendanceSnapshots,
     }),
     [
       listDepartments,
@@ -1655,6 +1688,10 @@ export const useHrApi = () => {
       correctAttendanceRecord,
       listAttendanceCorrections,
       getAttendanceReport,
+      getPayrollAttendancePolicy,
+      savePayrollAttendancePolicy,
+      listPayrollAttendanceSnapshots,
+      refreshPayrollAttendanceSnapshots,
     ]
   );
 };

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useHrApi } from '../../hooks/useHrApi';
 import { DepartmentResponse, EmployeeResponse } from '../../types/hr';
 import AttendanceStage15EPanels from './AttendanceStage15EPanels';
+import PayrollAttendancePanel from './PayrollAttendancePanel';
 
 interface AttendanceManagementViewProps {
   employees: EmployeeResponse[];
@@ -43,7 +44,7 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
   const { activeOrgId } = useAuth();
   const hrApi = useHrApi();
 
-  const [subTab, setSubTab] = useState<'daily' | 'summary' | 'shifts' | 'assignments' | 'sync' | 'import' | 'corrections' | 'reports'>('daily');
+  const [subTab, setSubTab] = useState<'daily' | 'summary' | 'shifts' | 'assignments' | 'sync' | 'import' | 'corrections' | 'reports' | 'lopPolicy'>('daily');
   const [saving, setSaving] = useState(false);
 
   const [shifts, setShifts] = useState<Record<string, unknown>[]>([]);
@@ -224,7 +225,7 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
   return (
     <div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
-        {(['daily', 'summary', 'shifts', 'assignments', 'sync', 'import', 'corrections', 'reports'] as const).map((tab) => (
+        {(['daily', 'summary', 'shifts', 'assignments', 'sync', 'import', 'corrections', 'reports', 'lopPolicy'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -239,6 +240,7 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
             {tab === 'import' && t('attendance.tabs.import', 'CSV Import')}
             {tab === 'corrections' && t('attendance.tabs.corrections', 'Corrections')}
             {tab === 'reports' && t('attendance.tabs.reports', 'Reports & Exports')}
+            {tab === 'lopPolicy' && t('payrollLop.tabs.lopPolicy', 'Payroll LOP & Snapshots')}
           </button>
         ))}
       </div>
@@ -515,6 +517,9 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
           onError={onError}
           onSuccess={onSuccess}
         />
+      )}
+      {subTab === 'lopPolicy' && (
+        <PayrollAttendancePanel onError={onError} onSuccess={onSuccess} />
       )}
     </div>
   );

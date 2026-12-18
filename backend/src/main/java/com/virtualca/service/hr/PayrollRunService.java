@@ -31,6 +31,7 @@ public class PayrollRunService {
     private final OrganizationRepository organizationRepository;
     private final PayrollCalculationEngine calculationEngine;
     private final AuditLogService auditLogService;
+    private final PayrollAttendanceLopService payrollAttendanceLopService;
 
     public PayrollRunService(PayrollRunRepository runRepository,
                              PayrollPeriodRepository periodRepository,
@@ -41,7 +42,8 @@ public class PayrollRunService {
                              EmployeeSalaryAssignmentLineRepository assignmentLineRepository,
                              OrganizationRepository organizationRepository,
                              PayrollCalculationEngine calculationEngine,
-                             AuditLogService auditLogService) {
+                             AuditLogService auditLogService,
+                             PayrollAttendanceLopService payrollAttendanceLopService) {
         this.runRepository = runRepository;
         this.periodRepository = periodRepository;
         this.itemRepository = itemRepository;
@@ -52,6 +54,7 @@ public class PayrollRunService {
         this.organizationRepository = organizationRepository;
         this.calculationEngine = calculationEngine;
         this.auditLogService = auditLogService;
+        this.payrollAttendanceLopService = payrollAttendanceLopService;
     }
 
     @Transactional(readOnly = true)
@@ -382,6 +385,7 @@ public class PayrollRunService {
         run.setFinalizedBy(actorUserId);
         run.setFinalizedAt(OffsetDateTime.now());
         PayrollRun saved = runRepository.save(run);
+        payrollAttendanceLopService.lockAttendanceAndSealSnapshots(organizationId, saved, period, actorUserId);
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "HR_PAYROLL_RUN_FINALIZED",
                 "Finalized payroll run #" + saved.getRunNumber() + " for period " + period.getPeriodName());
         return toResponse(saved, period);
