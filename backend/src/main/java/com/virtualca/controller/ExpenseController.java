@@ -4,8 +4,10 @@ import com.virtualca.dto.PaginatedResponse;
 import com.virtualca.dto.hr.*;
 import com.virtualca.model.hr.ExpenseClaimStatus;
 import com.virtualca.security.UserPrincipal;
+import com.virtualca.service.hr.ExpenseAccountingService;
 import com.virtualca.service.hr.ExpenseCategoryService;
 import com.virtualca.service.hr.ExpenseClaimService;
+import com.virtualca.service.hr.ExpenseReimbursementService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -24,10 +26,17 @@ public class ExpenseController {
 
     private final ExpenseCategoryService categoryService;
     private final ExpenseClaimService claimService;
+    private final ExpenseAccountingService accountingService;
+    private final ExpenseReimbursementService reimbursementService;
 
-    public ExpenseController(ExpenseCategoryService categoryService, ExpenseClaimService claimService) {
+    public ExpenseController(ExpenseCategoryService categoryService,
+                             ExpenseClaimService claimService,
+                             ExpenseAccountingService accountingService,
+                             ExpenseReimbursementService reimbursementService) {
         this.categoryService = categoryService;
         this.claimService = claimService;
+        this.accountingService = accountingService;
+        this.reimbursementService = reimbursementService;
     }
 
     // ---- Categories ----
@@ -163,5 +172,123 @@ public class ExpenseController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(
                 claimService.submitClaim(orgId, claimId, principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/claims/{claimId}/approve")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseClaimResponse> approveClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(
+                claimService.approveClaim(orgId, claimId, principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/claims/{claimId}/reject")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseClaimResponse> rejectClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody ExpenseDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(
+                claimService.rejectClaim(orgId, claimId, request.getReason(), principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/claims/{claimId}/cancel")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseClaimResponse> cancelClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody(required = false) ExpenseDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        String reason = request != null ? request.getReason() : null;
+        return ResponseEntity.ok(
+                claimService.cancelClaim(orgId, claimId, reason, principal.getId(), principal.getEmail()));
+    }
+
+    // ---- Accounting (GL Accrual & Reversal) ----
+
+    @GetMapping("/accounting")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<List<ExpenseAccountingRecordResponse>> listAccruals(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(accountingService.listAccruals(orgId));
+    }
+
+    @GetMapping("/accounting/claims/{claimId}")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseAccountingRecordResponse> getAccrualByClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(accountingService.getAccrualByClaim(orgId, claimId));
+    }
+
+    @PostMapping("/accounting/claims/{claimId}/accrue")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseAccountingRecordResponse> accrueClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody ExpenseAccrualRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(accountingService.accrueClaim(orgId, claimId, request, principal.getId(), principal.getEmail()));
+    }
+
+    @PostMapping("/accounting/claims/{claimId}/reverse")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseAccountingRecordResponse> reverseAccrual(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody ExpenseDecisionRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(
+                accountingService.reverseAccrual(orgId, claimId, request.getReason(), principal.getId(), principal.getEmail()));
+    }
+
+    // ---- Reimbursements ----
+
+    @GetMapping("/reimbursements")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<List<ExpenseReimbursementAllocationResponse>> listReimbursements(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(reimbursementService.listPayments(orgId));
+    }
+
+    @GetMapping("/reimbursements/claims/{claimId}")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<List<ExpenseReimbursementAllocationResponse>> listReimbursementsForClaim(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(reimbursementService.listPaymentsForClaim(orgId, claimId));
+    }
+
+    @GetMapping("/reimbursements/claims/{claimId}/summary")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseReconciliationSummaryResponse> getReconciliationSummary(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("claimId") UUID claimId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(reimbursementService.getReconciliationSummary(orgId, claimId));
+    }
+
+    @PostMapping("/reimbursements")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<ExpenseReimbursementAllocationResponse> createReimbursement(
+            @RequestParam("organizationId") UUID orgId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody ExpenseReimbursementRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(reimbursementService.createReimbursement(orgId, request, principal.getId(), principal.getEmail()));
     }
 }

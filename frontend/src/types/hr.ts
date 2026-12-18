@@ -748,7 +748,17 @@ export interface PayrollAuditActivityRow {
   createdAt: string;
 }
 
-export type ExpenseClaimStatus = 'DRAFT' | 'SUBMITTED';
+export type ExpenseClaimStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'ACCRUED'
+  | 'PARTIALLY_PAID'
+  | 'PAID';
+export type ExpenseAccountingStatus = 'POSTED' | 'REVERSED';
+export type ExpenseReimbursementStatus = 'POSTED' | 'REVERSED';
 
 export interface ExpenseCategoryRequest {
   code: string;
@@ -823,6 +833,18 @@ export interface ExpenseClaimResponse {
   totalAmount: number;
   status: ExpenseClaimStatus;
   submittedAt?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectedAt?: string | null;
+  rejectionReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  accruedAt?: string | null;
+  accruedAmount?: number | null;
+  paidAmount?: number | null;
+  outstandingAmount?: number | null;
   version: number;
   lines: ExpenseClaimLineResponse[];
   createdAt?: string;
@@ -835,4 +857,88 @@ export interface PaginatedExpenseClaims {
   totalElements: number;
   totalPages: number;
   last: boolean;
+}
+
+export interface ExpenseDecisionRequest {
+  reason: string;
+}
+
+export interface ExpenseAccrualRequest {
+  payableAccountId: string;
+  postingDate?: string;
+}
+
+export interface ExpenseAccountingRecordResponse {
+  id: string;
+  organizationId: string;
+  expenseClaimId: string;
+  claimNumber?: string | null;
+  employeeId?: string | null;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  journalEntryId: string;
+  journalEntryNumber?: string | null;
+  accountingPeriodId?: string | null;
+  postingDate: string;
+  payableAccountId: string;
+  payableAccountCode?: string | null;
+  payableAccountName?: string | null;
+  accruedAmount: number;
+  accountingStatus: ExpenseAccountingStatus;
+  postedBy?: string | null;
+  postedAt?: string | null;
+  reversalJournalEntryId?: string | null;
+  reversalJournalEntryNumber?: string | null;
+  reversedBy?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  paidAmount?: number | null;
+  outstandingAmount?: number | null;
+  canReverse: boolean;
+  version: number;
+}
+
+export interface ExpenseReimbursementRequest {
+  expenseClaimId: string;
+  paymentAccountId: string;
+  paymentAmount: number;
+  paymentDate: string;
+  paymentReference?: string;
+  narration?: string;
+}
+
+export interface ExpenseReimbursementAllocationResponse {
+  id: string;
+  organizationId: string;
+  expenseClaimId: string;
+  claimNumber?: string | null;
+  employeeId?: string | null;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  expenseAccountingRecordId: string;
+  paymentVoucherId: string;
+  paymentVoucherNumber?: string | null;
+  paymentAccountId: string;
+  paymentAccountCode?: string | null;
+  paymentAccountName?: string | null;
+  paymentAmount: number;
+  paymentDate: string;
+  paymentReference?: string | null;
+  status: ExpenseReimbursementStatus;
+  reversalVoucherId?: string | null;
+  reversalJournalEntryId?: string | null;
+  reversedBy?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  createdAt?: string | null;
+}
+
+export interface ExpenseReconciliationSummaryResponse {
+  expenseClaimId: string;
+  claimNumber: string;
+  claimStatus: ExpenseClaimStatus;
+  accountingStatus?: ExpenseAccountingStatus | null;
+  accruedAmount: number;
+  totalPaidAmount: number;
+  outstandingPayable: number;
 }

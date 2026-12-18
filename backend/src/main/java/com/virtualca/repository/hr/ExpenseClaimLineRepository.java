@@ -29,6 +29,7 @@ public interface ExpenseClaimLineRepository extends JpaRepository<ExpenseClaimLi
               AND l.expenseDate >= :monthStart
               AND l.expenseDate <= :monthEnd
               AND c.id <> :excludeClaimId
+              AND c.status NOT IN (com.virtualca.model.hr.ExpenseClaimStatus.REJECTED, com.virtualca.model.hr.ExpenseClaimStatus.CANCELLED)
             """)
     BigDecimal sumEmployeeCategorySpendInPeriodExcludingClaim(
             @Param("orgId") UUID orgId,

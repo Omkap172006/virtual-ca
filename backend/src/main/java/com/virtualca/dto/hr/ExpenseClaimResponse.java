@@ -23,6 +23,18 @@ public class ExpenseClaimResponse {
     private BigDecimal totalAmount;
     private ExpenseClaimStatus status;
     private OffsetDateTime submittedAt;
+    private UUID approvedBy;
+    private OffsetDateTime approvedAt;
+    private UUID rejectedBy;
+    private OffsetDateTime rejectedAt;
+    private String rejectionReason;
+    private UUID cancelledBy;
+    private OffsetDateTime cancelledAt;
+    private String cancellationReason;
+    private OffsetDateTime accruedAt;
+    private BigDecimal accruedAmount;
+    private BigDecimal paidAmount;
+    private BigDecimal outstandingAmount;
     private long version;
     private List<ExpenseClaimLineResponse> lines = new ArrayList<>();
     private OffsetDateTime createdAt;
@@ -52,6 +64,30 @@ public class ExpenseClaimResponse {
     public void setStatus(ExpenseClaimStatus status) { this.status = status; }
     public OffsetDateTime getSubmittedAt() { return submittedAt; }
     public void setSubmittedAt(OffsetDateTime submittedAt) { this.submittedAt = submittedAt; }
+    public UUID getApprovedBy() { return approvedBy; }
+    public void setApprovedBy(UUID approvedBy) { this.approvedBy = approvedBy; }
+    public OffsetDateTime getApprovedAt() { return approvedAt; }
+    public void setApprovedAt(OffsetDateTime approvedAt) { this.approvedAt = approvedAt; }
+    public UUID getRejectedBy() { return rejectedBy; }
+    public void setRejectedBy(UUID rejectedBy) { this.rejectedBy = rejectedBy; }
+    public OffsetDateTime getRejectedAt() { return rejectedAt; }
+    public void setRejectedAt(OffsetDateTime rejectedAt) { this.rejectedAt = rejectedAt; }
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
+    public UUID getCancelledBy() { return cancelledBy; }
+    public void setCancelledBy(UUID cancelledBy) { this.cancelledBy = cancelledBy; }
+    public OffsetDateTime getCancelledAt() { return cancelledAt; }
+    public void setCancelledAt(OffsetDateTime cancelledAt) { this.cancelledAt = cancelledAt; }
+    public String getCancellationReason() { return cancellationReason; }
+    public void setCancellationReason(String cancellationReason) { this.cancellationReason = cancellationReason; }
+    public OffsetDateTime getAccruedAt() { return accruedAt; }
+    public void setAccruedAt(OffsetDateTime accruedAt) { this.accruedAt = accruedAt; }
+    public BigDecimal getAccruedAmount() { return accruedAmount; }
+    public void setAccruedAmount(BigDecimal accruedAmount) { this.accruedAmount = accruedAmount; }
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+    public BigDecimal getOutstandingAmount() { return outstandingAmount; }
+    public void setOutstandingAmount(BigDecimal outstandingAmount) { this.outstandingAmount = outstandingAmount; }
     public long getVersion() { return version; }
     public void setVersion(long version) { this.version = version; }
     public List<ExpenseClaimLineResponse> getLines() { return lines; }

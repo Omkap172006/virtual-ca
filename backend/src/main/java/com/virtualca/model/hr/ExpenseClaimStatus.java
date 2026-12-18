@@ -2,5 +2,11 @@ package com.virtualca.model.hr;
 
 public enum ExpenseClaimStatus {
     DRAFT,
-    SUBMITTED
+    SUBMITTED,
+    APPROVED,
+    REJECTED,
+    CANCELLED,
+    ACCRUED,
+    PARTIALLY_PAID,
+    PAID
 }

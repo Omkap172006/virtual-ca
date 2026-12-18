@@ -3,8 +3,14 @@ package com.virtualca.service.accounting;
 import com.virtualca.dto.accounting.*;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
+import com.virtualca.model.hr.ExpenseAccountingStatus;
+import com.virtualca.model.hr.ExpenseClaimStatus;
+import com.virtualca.model.hr.ExpenseReimbursementStatus;
 import com.virtualca.model.hr.PayrollPaymentStatus;
 import com.virtualca.repository.accounting.*;
+import com.virtualca.repository.hr.ExpenseAccountingRecordRepository;
+import com.virtualca.repository.hr.ExpenseClaimRepository;
+import com.virtualca.repository.hr.ExpenseReimbursementAllocationRepository;
 import com.virtualca.repository.hr.PayrollPaymentAllocationRepository;
 import com.virtualca.service.AuditLogService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +52,15 @@ public class VoucherService {
 
     @Autowired(required = false)
     private PayrollPaymentAllocationRepository payrollPaymentAllocationRepository;
+
+    @Autowired(required = false)
+    private ExpenseReimbursementAllocationRepository expenseReimbursementAllocationRepository;
+
+    @Autowired(required = false)
+    private ExpenseClaimRepository expenseClaimRepository;
+
+    @Autowired(required = false)
+    private ExpenseAccountingRecordRepository expenseAccountingRecordRepository;
 
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
@@ -508,6 +523,40 @@ public class VoucherService {
                 alloc.setReversedAt(OffsetDateTime.now());
                 alloc.setReversalReason(reason != null && !reason.isBlank() ? reason.trim() : "Payment voucher reversed");
                 payrollPaymentAllocationRepository.save(alloc);
+            });
+        }
+        if (expenseReimbursementAllocationRepository != null) {
+            expenseReimbursementAllocationRepository.findByOrganizationIdAndPaymentVoucherIdAndStatusForUpdate(
+                    organizationId, original.getId(), ExpenseReimbursementStatus.POSTED).ifPresent(alloc -> {
+                alloc.setStatus(ExpenseReimbursementStatus.REVERSED);
+                alloc.setReversalVoucherId(savedReversal.getId());
+                if (revJeResp != null) {
+                    alloc.setReversalJournalEntryId(revJeResp.getId());
+                }
+                alloc.setReversedBy(actorUserId);
+                alloc.setReversedAt(OffsetDateTime.now());
+                alloc.setReversalReason(reason != null && !reason.isBlank() ? reason.trim() : "Payment voucher reversed");
+                expenseReimbursementAllocationRepository.saveAndFlush(alloc);
+
+                if (expenseClaimRepository != null) {
+                    expenseClaimRepository.findByIdAndOrganizationIdForUpdate(alloc.getExpenseClaimId(), organizationId)
+                            .ifPresent(claim -> {
+                                BigDecimal effectivePaid = expenseReimbursementAllocationRepository
+                                        .sumEffectivePaidByClaim(organizationId, claim.getId());
+                                if (effectivePaid == null) effectivePaid = BigDecimal.ZERO;
+                                boolean accrualPosted = expenseAccountingRecordRepository == null
+                                        || expenseAccountingRecordRepository
+                                                .findByOrganizationIdAndExpenseClaimId(organizationId, claim.getId())
+                                                .map(rec -> rec.getAccountingStatus() == ExpenseAccountingStatus.POSTED)
+                                                .orElse(false);
+                                if (accrualPosted) {
+                                    claim.setStatus(effectivePaid.compareTo(BigDecimal.ZERO) > 0
+                                            ? ExpenseClaimStatus.PARTIALLY_PAID
+                                            : ExpenseClaimStatus.ACCRUED);
+                                    expenseClaimRepository.save(claim);
+                                }
+                            });
+                }
             });
         }
 

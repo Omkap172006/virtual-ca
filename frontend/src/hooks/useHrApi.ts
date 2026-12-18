@@ -20,11 +20,17 @@ import {
   EmployeeTaxRegimeSelectionRequest,
   EmployeeTaxRegimeSelectionResponse,
   EmploymentStatus,
+  ExpenseAccountingRecordResponse,
+  ExpenseAccrualRequest,
   ExpenseCategoryRequest,
   ExpenseCategoryResponse,
   ExpenseClaimRequest,
   ExpenseClaimResponse,
   ExpenseClaimStatus,
+  ExpenseDecisionRequest,
+  ExpenseReconciliationSummaryResponse,
+  ExpenseReimbursementAllocationResponse,
+  ExpenseReimbursementRequest,
   PaginatedEmployees,
   PaginatedExpenseClaims,
   PaginatedPayrollRegister,
@@ -778,6 +784,84 @@ export const useHrApi = () => {
     [request]
   );
 
+  const approveExpenseClaim = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/expenses/claims/${claimId}/approve?organizationId=${orgId}`),
+    [request]
+  );
+
+  const rejectExpenseClaim = useCallback(
+    async (orgId: string, claimId: string, payload: ExpenseDecisionRequest): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/expenses/claims/${claimId}/reject?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const cancelExpenseClaim = useCallback(
+    async (orgId: string, claimId: string, payload?: ExpenseDecisionRequest): Promise<ExpenseClaimResponse> =>
+      request('POST', `/api/hr/expenses/claims/${claimId}/cancel?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listExpenseAccruals = useCallback(
+    async (orgId: string): Promise<ExpenseAccountingRecordResponse[]> => {
+      const res = await request('GET', `/api/hr/expenses/accounting?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getExpenseAccrualByClaim = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseAccountingRecordResponse> =>
+      request('GET', `/api/hr/expenses/accounting/claims/${claimId}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const accrueExpenseClaim = useCallback(
+    async (orgId: string, claimId: string, payload: ExpenseAccrualRequest): Promise<ExpenseAccountingRecordResponse> =>
+      request('POST', `/api/hr/expenses/accounting/claims/${claimId}/accrue?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const reverseExpenseAccrual = useCallback(
+    async (orgId: string, claimId: string, payload: ExpenseDecisionRequest): Promise<ExpenseAccountingRecordResponse> =>
+      request('POST', `/api/hr/expenses/accounting/claims/${claimId}/reverse?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listExpenseReimbursements = useCallback(
+    async (orgId: string): Promise<ExpenseReimbursementAllocationResponse[]> => {
+      const res = await request('GET', `/api/hr/expenses/reimbursements?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listExpenseReimbursementsForClaim = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseReimbursementAllocationResponse[]> => {
+      const res = await request('GET', `/api/hr/expenses/reimbursements/claims/${claimId}?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getExpenseReconciliationSummary = useCallback(
+    async (orgId: string, claimId: string): Promise<ExpenseReconciliationSummaryResponse> =>
+      request('GET', `/api/hr/expenses/reimbursements/claims/${claimId}/summary?organizationId=${orgId}`),
+    [request]
+  );
+
+  const createExpenseReimbursement = useCallback(
+    async (orgId: string, payload: ExpenseReimbursementRequest): Promise<ExpenseReimbursementAllocationResponse> =>
+      request('POST', `/api/hr/expenses/reimbursements?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const reverseExpensePaymentVoucher = useCallback(
+    async (orgId: string, voucherId: string, reason: string): Promise<unknown> =>
+      request('POST', `/api/accounting/vouchers/${voucherId}/reverse?organizationId=${orgId}`, { reason }),
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -875,6 +959,18 @@ export const useHrApi = () => {
       createMyExpenseClaim,
       updateMyExpenseClaim,
       submitMyExpenseClaim,
+      approveExpenseClaim,
+      rejectExpenseClaim,
+      cancelExpenseClaim,
+      listExpenseAccruals,
+      getExpenseAccrualByClaim,
+      accrueExpenseClaim,
+      reverseExpenseAccrual,
+      listExpenseReimbursements,
+      listExpenseReimbursementsForClaim,
+      getExpenseReconciliationSummary,
+      createExpenseReimbursement,
+      reverseExpensePaymentVoucher,
     }),
     [
       listDepartments,
@@ -972,6 +1068,18 @@ export const useHrApi = () => {
       createMyExpenseClaim,
       updateMyExpenseClaim,
       submitMyExpenseClaim,
+      approveExpenseClaim,
+      rejectExpenseClaim,
+      cancelExpenseClaim,
+      listExpenseAccruals,
+      getExpenseAccrualByClaim,
+      accrueExpenseClaim,
+      reverseExpenseAccrual,
+      listExpenseReimbursements,
+      listExpenseReimbursementsForClaim,
+      getExpenseReconciliationSummary,
+      createExpenseReimbursement,
+      reverseExpensePaymentVoucher,
     ]
   );
 };

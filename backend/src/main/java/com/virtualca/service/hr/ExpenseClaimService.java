@@ -7,6 +7,7 @@ import com.virtualca.model.hr.*;
 import com.virtualca.repository.hr.*;
 import com.virtualca.service.AuditLogService;
 import com.virtualca.service.accounting.AccountingPeriodService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,6 +31,8 @@ public class ExpenseClaimService {
     private final EmployeeRepository employeeRepository;
     private final AccountingPeriodService periodService;
     private final AuditLogService auditLogService;
+    private ExpenseAccountingRecordRepository accountingRecordRepository;
+    private ExpenseReimbursementAllocationRepository reimbursementAllocationRepository;
 
     public ExpenseClaimService(ExpenseClaimRepository claimRepository,
                                ExpenseClaimLineRepository lineRepository,
@@ -43,6 +46,16 @@ public class ExpenseClaimService {
         this.employeeRepository = employeeRepository;
         this.periodService = periodService;
         this.auditLogService = auditLogService;
+    }
+
+    @Autowired(required = false)
+    public void setAccountingRecordRepository(ExpenseAccountingRecordRepository accountingRecordRepository) {
+        this.accountingRecordRepository = accountingRecordRepository;
+    }
+
+    @Autowired(required = false)
+    public void setReimbursementAllocationRepository(ExpenseReimbursementAllocationRepository reimbursementAllocationRepository) {
+        this.reimbursementAllocationRepository = reimbursementAllocationRepository;
     }
 
     @Transactional(readOnly = true)
@@ -197,6 +210,95 @@ public class ExpenseClaimService {
         return toResponse(saved, emp, lines, catMap);
     }
 
+    @Transactional
+    public ExpenseClaimResponse approveClaim(UUID organizationId, UUID claimId, UUID actorUserId, String actorEmail) {
+        ExpenseClaim claim = claimRepository.findByIdAndOrganizationIdForUpdate(claimId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (claim.getStatus() != ExpenseClaimStatus.SUBMITTED) {
+            throw new IllegalStateException("Only SUBMITTED expense claims can be approved (current: " + claim.getStatus() + ")");
+        }
+
+        Employee emp = employeeRepository.findByIdAndOrganizationId(claim.getEmployeeId(), organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        if (actorUserId != null && actorUserId.equals(emp.getUserId())) {
+            throw new IllegalArgumentException("Employees cannot approve their own expense claims");
+        }
+
+        periodService.validatePeriodIsOpenForDate(organizationId, claim.getClaimDate());
+
+        claim.setStatus(ExpenseClaimStatus.APPROVED);
+        claim.setApprovedBy(actorUserId);
+        claim.setApprovedAt(OffsetDateTime.now());
+        ExpenseClaim saved = claimRepository.save(claim);
+
+        List<ExpenseClaimLine> lines = lineRepository.findByOrganizationIdAndExpenseClaimIdOrderByDisplayOrderAsc(organizationId, claimId);
+        Map<UUID, ExpenseCategory> catMap = categoryRepository.findByOrganizationIdOrderByCodeAsc(organizationId)
+                .stream().collect(Collectors.toMap(ExpenseCategory::getId, c -> c));
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EXPENSE_CLAIM_APPROVED",
+                "Approved expense claim " + saved.getClaimNumber() + " (Amount: " + saved.getTotalAmount() + ")");
+        return toResponse(saved, emp, lines, catMap);
+    }
+
+    @Transactional
+    public ExpenseClaimResponse rejectClaim(UUID organizationId, UUID claimId, String reason,
+                                            UUID actorUserId, String actorEmail) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        ExpenseClaim claim = claimRepository.findByIdAndOrganizationIdForUpdate(claimId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (claim.getStatus() != ExpenseClaimStatus.SUBMITTED) {
+            throw new IllegalStateException("Only SUBMITTED expense claims can be rejected (current: " + claim.getStatus() + ")");
+        }
+
+        Employee emp = employeeRepository.findByIdAndOrganizationId(claim.getEmployeeId(), organizationId).orElse(null);
+
+        claim.setStatus(ExpenseClaimStatus.REJECTED);
+        claim.setRejectedBy(actorUserId);
+        claim.setRejectedAt(OffsetDateTime.now());
+        claim.setRejectionReason(reason.trim());
+        ExpenseClaim saved = claimRepository.save(claim);
+
+        List<ExpenseClaimLine> lines = lineRepository.findByOrganizationIdAndExpenseClaimIdOrderByDisplayOrderAsc(organizationId, claimId);
+        Map<UUID, ExpenseCategory> catMap = categoryRepository.findByOrganizationIdOrderByCodeAsc(organizationId)
+                .stream().collect(Collectors.toMap(ExpenseCategory::getId, c -> c));
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EXPENSE_CLAIM_REJECTED",
+                "Rejected expense claim " + saved.getClaimNumber() + " (Reason: " + reason.trim() + ")");
+        return toResponse(saved, emp, lines, catMap);
+    }
+
+    @Transactional
+    public ExpenseClaimResponse cancelClaim(UUID organizationId, UUID claimId, String reason,
+                                            UUID actorUserId, String actorEmail) {
+        ExpenseClaim claim = claimRepository.findByIdAndOrganizationIdForUpdate(claimId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense claim not found"));
+        if (claim.getStatus() != ExpenseClaimStatus.DRAFT && claim.getStatus() != ExpenseClaimStatus.SUBMITTED) {
+            throw new IllegalStateException("Only DRAFT or SUBMITTED expense claims can be cancelled (current: " + claim.getStatus() + ")");
+        }
+        if (accountingRecordRepository != null
+                && accountingRecordRepository.existsByOrganizationIdAndExpenseClaimId(organizationId, claimId)) {
+            throw new IllegalStateException("Cannot cancel an expense claim that has an accounting record");
+        }
+
+        Employee emp = employeeRepository.findByIdAndOrganizationId(claim.getEmployeeId(), organizationId).orElse(null);
+
+        claim.setStatus(ExpenseClaimStatus.CANCELLED);
+        claim.setCancelledBy(actorUserId);
+        claim.setCancelledAt(OffsetDateTime.now());
+        claim.setCancellationReason(reason != null && !reason.isBlank() ? reason.trim() : null);
+        ExpenseClaim saved = claimRepository.save(claim);
+
+        List<ExpenseClaimLine> lines = lineRepository.findByOrganizationIdAndExpenseClaimIdOrderByDisplayOrderAsc(organizationId, claimId);
+        Map<UUID, ExpenseCategory> catMap = categoryRepository.findByOrganizationIdOrderByCodeAsc(organizationId)
+                .stream().collect(Collectors.toMap(ExpenseCategory::getId, c -> c));
+
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "EXPENSE_CLAIM_CANCELLED",
+                "Cancelled expense claim " + saved.getClaimNumber());
+        return toResponse(saved, emp, lines, catMap);
+    }
+
     private List<ExpenseClaimLine> validateAndSaveLines(UUID orgId, ExpenseClaim claim, UUID empId,
                                                         List<ExpenseClaimLineRequest> reqLines,
                                                         Map<UUID, ExpenseCategory> catMap) {
@@ -312,6 +414,32 @@ public class ExpenseClaimService {
         r.setTotalAmount(c.getTotalAmount());
         r.setStatus(c.getStatus());
         r.setSubmittedAt(c.getSubmittedAt());
+        r.setApprovedBy(c.getApprovedBy());
+        r.setApprovedAt(c.getApprovedAt());
+        r.setRejectedBy(c.getRejectedBy());
+        r.setRejectedAt(c.getRejectedAt());
+        r.setRejectionReason(c.getRejectionReason());
+        r.setCancelledBy(c.getCancelledBy());
+        r.setCancelledAt(c.getCancelledAt());
+        r.setCancellationReason(c.getCancellationReason());
+        r.setAccruedAt(c.getAccruedAt());
+
+        BigDecimal accrued = BigDecimal.ZERO;
+        if (accountingRecordRepository != null) {
+            Optional<ExpenseAccountingRecord> recOpt = accountingRecordRepository.findByOrganizationIdAndExpenseClaimId(c.getOrganizationId(), c.getId());
+            if (recOpt.isPresent() && recOpt.get().getAccountingStatus() == ExpenseAccountingStatus.POSTED) {
+                accrued = recOpt.get().getAccruedAmount();
+            }
+        }
+        BigDecimal paid = reimbursementAllocationRepository != null
+                ? reimbursementAllocationRepository.sumEffectivePaidByClaim(c.getOrganizationId(), c.getId())
+                : BigDecimal.ZERO;
+        if (paid == null) paid = BigDecimal.ZERO;
+        BigDecimal outstanding = accrued.subtract(paid).max(BigDecimal.ZERO);
+        r.setAccruedAmount(accrued);
+        r.setPaidAmount(paid);
+        r.setOutstandingAmount(outstanding);
+
         r.setVersion(c.getVersion());
         r.setCreatedAt(c.getCreatedAt());
         r.setUpdatedAt(c.getUpdatedAt());
