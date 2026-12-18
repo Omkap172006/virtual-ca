@@ -4,10 +4,17 @@ import com.virtualca.dto.hr.*;
 import com.virtualca.model.Organization;
 import com.virtualca.model.OrganizationMember;
 import com.virtualca.model.User;
+import com.virtualca.model.accounting.AccountType;
+import com.virtualca.model.accounting.ChartOfAccount;
+import com.virtualca.model.accounting.JournalEntryLine;
+import com.virtualca.model.accounting.NormalBalance;
 import com.virtualca.model.hr.*;
 import com.virtualca.repository.OrganizationMemberRepository;
 import com.virtualca.repository.OrganizationRepository;
 import com.virtualca.repository.UserRepository;
+import com.virtualca.repository.accounting.ChartOfAccountRepository;
+import com.virtualca.repository.accounting.JournalEntryLineRepository;
+import com.virtualca.repository.accounting.JournalEntryRepository;
 import com.virtualca.repository.hr.AttendanceRecordRepository;
 import com.virtualca.security.JwtTokenProvider;
 import com.virtualca.service.hr.*;
@@ -60,6 +67,10 @@ public class V42PayrollAttendancePostgresIntegrationTest {
     @Autowired private AttendanceService attendanceService;
     @Autowired private AttendanceCorrectionService correctionService;
     @Autowired private PayrollAttendanceLopService lopService;
+    @Autowired private PayrollAccountingService payrollAccountingService;
+    @Autowired private ChartOfAccountRepository coaRepository;
+    @Autowired private JournalEntryRepository journalEntryRepository;
+    @Autowired private JournalEntryLineRepository journalEntryLineRepository;
     @Autowired private AttendanceRecordRepository attendanceRepository;
 
     private record Fixture(UUID orgId, UUID otherOrgId, UUID ownerId, String ownerEmail,
@@ -203,6 +214,109 @@ public class V42PayrollAttendancePostgresIntegrationTest {
         List<Map<String, Object>> sealed = lopService.listSnapshotsForRun(f.orgId(), run.getId());
         assertEquals(Boolean.TRUE, sealed.get(0).get("locked"));
         assertEquals(0, new BigDecimal("1000.00").compareTo((BigDecimal) sealed.get(0).get("lopAmount")));
+    }
+
+    @Test
+    void lopAppliesToActualPayrollItemRecalculationAndGlAccrual() {
+        Fixture f = createFixture();
+        String suf = UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+
+        ChartOfAccount salExp = new ChartOfAccount();
+        salExp.setOrganizationId(f.orgId());
+        salExp.setAccountCode("5100-" + suf);
+        salExp.setAccountName("Salaries Expense");
+        salExp.setAccountType(AccountType.EXPENSE);
+        salExp.setNormalBalance(NormalBalance.DEBIT);
+        salExp.setActive(true);
+        salExp = coaRepository.save(salExp);
+
+        ChartOfAccount netPayAcct = new ChartOfAccount();
+        netPayAcct.setOrganizationId(f.orgId());
+        netPayAcct.setAccountCode("2100-" + suf);
+        netPayAcct.setAccountName("Net Salary Payable");
+        netPayAcct.setAccountType(AccountType.LIABILITY);
+        netPayAcct.setNormalBalance(NormalBalance.CREDIT);
+        netPayAcct.setActive(true);
+        netPayAcct = coaRepository.save(netPayAcct);
+
+        SalaryComponentRequest compReq = new SalaryComponentRequest();
+        compReq.setCode("BASIC");
+        compReq.setName("Basic Salary");
+        compReq.setCategory(SalaryComponentCategory.EARNING);
+        compReq.setCalculationMethod(SalaryCalculationMethod.FIXED);
+        compReq.setTaxable(true);
+        compReq.setGlAccountId(salExp.getId());
+        compReq.setActive(true);
+        SalaryComponentResponse comp = componentService.createComponent(f.orgId(), compReq, f.ownerId(), f.ownerEmail());
+
+        SalaryStructureLineRequest line = new SalaryStructureLineRequest();
+        line.setSalaryComponentId(comp.getId());
+        line.setCalculationMethod(SalaryCalculationMethod.FIXED);
+        line.setAmount(new BigDecimal("30000.00"));
+        line.setDisplayOrder(1);
+
+        SalaryStructureRequest stReq = new SalaryStructureRequest();
+        stReq.setCode("LOP-" + suf);
+        stReq.setName("LOP Structure");
+        stReq.setActive(true);
+        stReq.setLines(List.of(line));
+        SalaryStructureResponse struct = structureService.createStructure(f.orgId(), stReq, f.ownerId(), f.ownerEmail());
+
+        EmployeeSalaryAssignmentRequest aReq = new EmployeeSalaryAssignmentRequest();
+        aReq.setSalaryStructureId(struct.getId());
+        aReq.setEffectiveFrom(LocalDate.of(2026, 1, 1));
+        assignmentService.createAssignment(f.orgId(), f.empId(), aReq, f.ownerId(), f.ownerEmail());
+
+        // 2 full-day ABSENT records in 30-day April 2026 -> Rs. 2,000.00 LOP
+        for (int day : List.of(10, 11)) {
+            AttendanceRecordRequest ar = new AttendanceRecordRequest();
+            ar.setEmployeeId(f.empId());
+            ar.setAttendanceDate(LocalDate.of(2026, 4, day));
+            ar.setStatus(AttendanceStatus.ABSENT);
+            attendanceService.create(f.orgId(), ar, f.ownerId(), f.ownerEmail());
+        }
+
+        lopService.savePolicy(f.orgId(), Map.of("enabled", true, "deductAbsent", true, "missingAttendanceTreatment", "IGNORE"),
+                f.ownerId(), f.ownerEmail());
+
+        PayrollPeriodRequest pReq = new PayrollPeriodRequest();
+        pReq.setPeriodName("Apr LOP " + suf);
+        pReq.setPayrollYear(2026);
+        pReq.setPayrollMonth(4);
+        pReq.setPeriodStart(LocalDate.of(2026, 4, 1));
+        pReq.setPeriodEnd(LocalDate.of(2026, 4, 30));
+        PayrollPeriodResponse period = periodService.createPeriod(f.orgId(), pReq, f.ownerId(), f.ownerEmail());
+
+        PayrollRunResponse run = runService.createRun(f.orgId(), period.getId(), f.ownerId(), f.ownerEmail());
+        runService.calculateRun(f.orgId(), run.getId(), false, f.ownerId(), f.ownerEmail());
+        // Recalculate to prove no double deduction
+        PayrollRunResponse recalc = runService.calculateRun(f.orgId(), run.getId(), true, f.ownerId(), f.ownerEmail());
+        assertEquals(0, new BigDecimal("30000.00").compareTo(recalc.getTotalEarnings()));
+        assertEquals(0, new BigDecimal("28000.00").compareTo(recalc.getTotalNetPayable()));
+        assertEquals(0, new BigDecimal("28000.00").compareTo(recalc.getTotalTaxableEarnings()));
+
+        List<PayrollRunItemResponse> items = runService.getRunItems(f.orgId(), run.getId());
+        assertEquals(1, items.size());
+        assertEquals(0, new BigDecimal("30000.00").compareTo(items.get(0).getGrossBeforeLop()));
+        assertEquals(0, new BigDecimal("2.00").compareTo(items.get(0).getLopDays()));
+        assertEquals(0, new BigDecimal("2000.00").compareTo(items.get(0).getLopAmount()));
+        assertEquals(0, new BigDecimal("28000.00").compareTo(items.get(0).getNetPayable()));
+
+        runService.submitRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+        runService.approveRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+        runService.finalizeRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+
+        PayrollAccrualPostRequest accrualReq = new PayrollAccrualPostRequest();
+        accrualReq.setPostingDate(LocalDate.of(2026, 4, 30));
+        accrualReq.setNetSalaryPayableAccountId(netPayAcct.getId());
+        PayrollAccountingRecordResponse accrual = payrollAccountingService.postAccrual(
+                f.orgId(), run.getId(), accrualReq, f.ownerId(), f.ownerEmail());
+
+        List<JournalEntryLine> jeLines = journalEntryLineRepository.findByJournalEntryIdOrderByLineNumberAsc(accrual.getJournalEntryId());
+        BigDecimal totalDr = jeLines.stream().map(JournalEntryLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalCr = jeLines.stream().map(JournalEntryLine::getCreditAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, new BigDecimal("28000.00").compareTo(totalDr));
+        assertEquals(0, new BigDecimal("28000.00").compareTo(totalCr));
     }
 
     @Test

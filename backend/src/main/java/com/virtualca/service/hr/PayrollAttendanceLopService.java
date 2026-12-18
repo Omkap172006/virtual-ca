@@ -153,6 +153,78 @@ public class PayrollAttendanceLopService {
     }
 
     /**
+     * Calculates and persists (or updates) a mutable attendance snapshot for a single employee
+     * inside an ongoing DRAFT/CALCULATED payroll run calculation transaction.
+     */
+    @Transactional
+    public PayrollAttendanceSnapshot calculateAndUpsertSnapshotForItem(UUID orgId,
+                                                                       PayrollRun run,
+                                                                       PayrollPeriod period,
+                                                                       Employee emp,
+                                                                       BigDecimal grossBeforeLop,
+                                                                       UUID actorId) {
+        PayrollAttendancePolicy policy = getEffectivePolicy(orgId);
+        Map<UUID, LeaveType> leaveTypeMap = leaveTypeRepository.findByOrganizationIdOrderByCodeAsc(orgId).stream()
+                .collect(Collectors.toMap(LeaveType::getId, lt -> lt));
+        int totalPeriodDays = (int) (ChronoUnit.DAYS.between(period.getPeriodStart(), period.getPeriodEnd()) + 1);
+
+        PayrollAttendanceSnapshot snap = snapshotRepository
+                .findByOrgRunEmployeeForUpdate(orgId, run.getId(), emp.getId())
+                .orElseGet(() -> {
+                    PayrollAttendanceSnapshot s = new PayrollAttendanceSnapshot();
+                    s.setOrganizationId(orgId);
+                    s.setPayrollRunId(run.getId());
+                    s.setEmployeeId(emp.getId());
+                    s.setPayrollPeriodId(period.getId());
+                    return s;
+                });
+
+        if (snap.isLocked()) {
+            throw new IllegalStateException("Attendance snapshot is already locked and immutable for employee " + emp.getEmployeeCode());
+        }
+
+        LocalDate rangeStart = (emp.getJoiningDate() != null && emp.getJoiningDate().isAfter(period.getPeriodStart()))
+                ? emp.getJoiningDate() : period.getPeriodStart();
+        LocalDate rangeEnd = (emp.getExitDate() != null && emp.getExitDate().isBefore(period.getPeriodEnd()))
+                ? emp.getExitDate() : period.getPeriodEnd();
+
+        List<AttendanceRecord> att = attendanceRepository
+                .findByOrganizationIdAndEmployeeIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(
+                        orgId, emp.getId(), rangeStart, rangeEnd);
+        List<LeaveApplication> leaves = leaveApplicationRepository
+                .findByOrganizationIdAndEmployeeIdOrderByStartDateDescCreatedAtDesc(orgId, emp.getId());
+
+        PayrollAttendanceLopCalculator.LopCalculation calc = lopCalculator.calculate(
+                rangeStart, rangeEnd, totalPeriodDays, grossBeforeLop,
+                policy, att, leaves, leaveTypeMap);
+
+        snap.setRangeStart(calc.rangeStart());
+        snap.setRangeEnd(calc.rangeEnd());
+        snap.setTotalPeriodDays(calc.totalPeriodDays());
+        snap.setEligibleDays(calc.eligibleDays());
+        snap.setPresentDays(calc.presentDays());
+        snap.setAbsentDays(calc.absentDays());
+        snap.setPaidLeaveDays(calc.paidLeaveDays());
+        snap.setUnpaidLeaveDays(calc.unpaidLeaveDays());
+        snap.setHalfDays(calc.halfDays());
+        snap.setHolidayDays(calc.holidayDays());
+        snap.setWeeklyOffDays(calc.weeklyOffDays());
+        snap.setMissingDays(calc.missingDays());
+        snap.setLopDays(calc.lopDays());
+        snap.setGrossBeforeLop(calc.grossBeforeLop());
+        snap.setLopAmount(calc.lopAmount());
+        snap.setGrossAfterLop(calc.grossAfterLop());
+        snap.setPolicyEnabled(policy.isEnabled());
+        snap.setPolicyVersion(policy.getVersion());
+        snap.setMissingTreatment(policy.getMissingAttendanceTreatment());
+        snap.setHalfDayFactor(policy.getHalfDayLopFactor());
+        String warnStr = String.join("; ", calc.warnings());
+        snap.setWarnings(warnStr.length() > 1000 ? warnStr.substring(0, 1000) : warnStr);
+        snap.setCalculatedBy(actorId);
+        return snapshotRepository.save(snap);
+    }
+
+    /**
      * Generates or refreshes mutable attendance snapshots for a non-finalized payroll run.
      * Refuses to overwrite locked (finalized) snapshots.
      */

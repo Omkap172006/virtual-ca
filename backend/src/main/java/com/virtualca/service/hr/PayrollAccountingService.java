@@ -112,6 +112,8 @@ public class PayrollAccountingService {
         for (PayrollRunItem item : calculatedItems) {
             List<PayrollRunItemLine> lines = payrollRunItemLineRepository
                     .findByOrganizationIdAndPayrollRunItemIdOrderBySegmentStartAscDisplayOrderAsc(organizationId, item.getId());
+            List<UUID> earningAccountOrder = new ArrayList<>();
+            Map<UUID, BigDecimal> itemEarningByAccount = new LinkedHashMap<>();
             for (PayrollRunItemLine line : lines) {
                 BigDecimal amt = line.getCalculatedAmount() != null
                         ? line.getCalculatedAmount().setScale(4, RoundingMode.HALF_UP)
@@ -135,6 +137,10 @@ public class PayrollAccountingService {
                                     + " must map to an EXPENSE account");
                         }
                         debitByAccount.merge(compAcct.getId(), amt, BigDecimal::add);
+                        itemEarningByAccount.merge(compAcct.getId(), amt, BigDecimal::add);
+                        if (!earningAccountOrder.contains(compAcct.getId())) {
+                            earningAccountOrder.add(compAcct.getId());
+                        }
                         totalSalaryExpense = totalSalaryExpense.add(amt);
                     }
                     case DEDUCTION -> {
@@ -177,6 +183,33 @@ public class PayrollAccountingService {
                                     + " must map to an EXPENSE or LIABILITY account");
                         }
                     }
+                }
+            }
+
+            // Stage 15F.1: Apply actual attendance LOP deduction as a contra-expense reduction
+            // so Dr Salary Expense = Gross - LOP and Cr Net Salary Payable = Gross - Deductions - LOP.
+            BigDecimal itemLop = item.getLopAmount() != null
+                    ? item.getLopAmount().setScale(4, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            if (itemLop.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal remaining = itemLop;
+                for (UUID acctId : earningAccountOrder) {
+                    if (remaining.compareTo(BigDecimal.ZERO) <= 0) break;
+                    BigDecimal avail = itemEarningByAccount.getOrDefault(acctId, BigDecimal.ZERO);
+                    BigDecimal deduct = avail.min(remaining);
+                    if (deduct.compareTo(BigDecimal.ZERO) > 0) {
+                        BigDecimal updated = debitByAccount.getOrDefault(acctId, BigDecimal.ZERO).subtract(deduct);
+                        if (updated.compareTo(BigDecimal.ZERO) <= 0) {
+                            debitByAccount.remove(acctId);
+                        } else {
+                            debitByAccount.put(acctId, updated);
+                        }
+                        totalSalaryExpense = totalSalaryExpense.subtract(deduct);
+                        remaining = remaining.subtract(deduct);
+                    }
+                }
+                if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+                    throw new IllegalStateException("LOP amount (" + itemLop + ") exceeds employee salary expense for " + item.getEmployeeCodeSnapshot());
                 }
             }
         }

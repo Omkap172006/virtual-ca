@@ -46,6 +46,15 @@ public class PayrollRunItem {
     @Column(name = "total_period_days", nullable = false)
     private int totalPeriodDays;
 
+    @Column(name = "gross_before_lop", nullable = false, precision = 19, scale = 4)
+    private BigDecimal grossBeforeLop = BigDecimal.ZERO;
+
+    @Column(name = "lop_days", nullable = false, precision = 7, scale = 2)
+    private BigDecimal lopDays = BigDecimal.ZERO;
+
+    @Column(name = "lop_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal lopAmount = BigDecimal.ZERO;
+
     @Column(name = "total_earnings", nullable = false, precision = 19, scale = 4)
     private BigDecimal totalEarnings = BigDecimal.ZERO;
 
@@ -98,6 +107,12 @@ public class PayrollRunItem {
     public void setEligibleDays(int eligibleDays) { this.eligibleDays = eligibleDays; }
     public int getTotalPeriodDays() { return totalPeriodDays; }
     public void setTotalPeriodDays(int totalPeriodDays) { this.totalPeriodDays = totalPeriodDays; }
+    public BigDecimal getGrossBeforeLop() { return grossBeforeLop; }
+    public void setGrossBeforeLop(BigDecimal grossBeforeLop) { this.grossBeforeLop = grossBeforeLop; }
+    public BigDecimal getLopDays() { return lopDays; }
+    public void setLopDays(BigDecimal lopDays) { this.lopDays = lopDays; }
+    public BigDecimal getLopAmount() { return lopAmount; }
+    public void setLopAmount(BigDecimal lopAmount) { this.lopAmount = lopAmount; }
     public BigDecimal getTotalEarnings() { return totalEarnings; }
     public void setTotalEarnings(BigDecimal totalEarnings) { this.totalEarnings = totalEarnings; }
     public BigDecimal getTotalDeductions() { return totalDeductions; }

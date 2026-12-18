@@ -17,6 +17,9 @@ public class PayrollRunItemResponse {
     private String structureCode;
     private int eligibleDays;
     private int totalPeriodDays;
+    private BigDecimal grossBeforeLop;
+    private BigDecimal lopDays;
+    private BigDecimal lopAmount;
     private BigDecimal totalEarnings;
     private BigDecimal totalDeductions;
     private BigDecimal totalEmployerContributions;
@@ -46,6 +49,12 @@ public class PayrollRunItemResponse {
     public void setEligibleDays(int eligibleDays) { this.eligibleDays = eligibleDays; }
     public int getTotalPeriodDays() { return totalPeriodDays; }
     public void setTotalPeriodDays(int totalPeriodDays) { this.totalPeriodDays = totalPeriodDays; }
+    public BigDecimal getGrossBeforeLop() { return grossBeforeLop; }
+    public void setGrossBeforeLop(BigDecimal grossBeforeLop) { this.grossBeforeLop = grossBeforeLop; }
+    public BigDecimal getLopDays() { return lopDays; }
+    public void setLopDays(BigDecimal lopDays) { this.lopDays = lopDays; }
+    public BigDecimal getLopAmount() { return lopAmount; }
+    public void setLopAmount(BigDecimal lopAmount) { this.lopAmount = lopAmount; }
     public BigDecimal getTotalEarnings() { return totalEarnings; }
     public void setTotalEarnings(BigDecimal totalEarnings) { this.totalEarnings = totalEarnings; }
     public BigDecimal getTotalDeductions() { return totalDeductions; }

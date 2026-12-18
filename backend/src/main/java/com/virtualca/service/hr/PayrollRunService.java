@@ -147,7 +147,7 @@ public class PayrollRunService {
             throw new IllegalStateException("Only DRAFT payroll runs can be calculated (current: " + run.getStatus() + ")");
         }
 
-        // Replace prior calculation results cleanly
+        // Replace prior calculation results cleanly (preserve snapshots table rows via upsert)
         itemRepository.deleteByOrganizationIdAndPayrollRunId(organizationId, run.getId());
         itemRepository.flush();
 
@@ -182,6 +182,24 @@ public class PayrollRunService {
 
             CalculatedEmployeeResult calc = calculationEngine.calculateEmployee(emp, window, withLines);
 
+            BigDecimal lopDays = BigDecimal.ZERO;
+            BigDecimal lopAmount = BigDecimal.ZERO;
+            BigDecimal adjustedNet = calc.netPayable();
+            BigDecimal adjustedTaxable = calc.taxableEarnings();
+            if (calc.success()) {
+                PayrollAttendanceSnapshot snap = payrollAttendanceLopService.calculateAndUpsertSnapshotForItem(
+                        organizationId, run, period, emp, calc.totalEarnings(), actorUserId);
+                lopDays = snap.getLopDays();
+                lopAmount = snap.getLopAmount();
+                adjustedNet = calc.totalEarnings()
+                        .subtract(calc.totalDeductions())
+                        .subtract(lopAmount)
+                        .max(BigDecimal.ZERO);
+                adjustedTaxable = calc.taxableEarnings()
+                        .subtract(lopAmount)
+                        .max(BigDecimal.ZERO);
+            }
+
             PayrollRunItem item = new PayrollRunItem();
             item.setOrganizationId(organizationId);
             item.setPayrollRunId(run.getId());
@@ -193,11 +211,14 @@ public class PayrollRunService {
             item.setStructureCodeSnapshot(calc.structureCode());
             item.setEligibleDays(calc.eligibleDays());
             item.setTotalPeriodDays(calc.totalPeriodDays());
+            item.setGrossBeforeLop(calc.totalEarnings());
+            item.setLopDays(lopDays);
+            item.setLopAmount(lopAmount);
             item.setTotalEarnings(calc.totalEarnings());
             item.setTotalDeductions(calc.totalDeductions());
             item.setTotalEmployerContributions(calc.totalEmployerContributions());
-            item.setNetPayable(calc.netPayable());
-            item.setTaxableEarnings(calc.taxableEarnings());
+            item.setNetPayable(adjustedNet);
+            item.setTaxableEarnings(adjustedTaxable);
             item.setCalculationStatus(calc.success() ? PayrollItemCalculationStatus.CALCULATED : PayrollItemCalculationStatus.FAILED);
             item.setErrorMessage(calc.errorMessage());
 
@@ -213,8 +234,8 @@ public class PayrollRunService {
                 sumEarnings = sumEarnings.add(calc.totalEarnings());
                 sumDeductions = sumDeductions.add(calc.totalDeductions());
                 sumEmployerContrib = sumEmployerContrib.add(calc.totalEmployerContributions());
-                sumNet = sumNet.add(calc.netPayable());
-                sumTaxable = sumTaxable.add(calc.taxableEarnings());
+                sumNet = sumNet.add(adjustedNet);
+                sumTaxable = sumTaxable.add(adjustedTaxable);
             } else {
                 failedCount++;
             }
@@ -362,11 +383,13 @@ public class PayrollRunService {
                     case EMPLOYER_CONTRIBUTION -> itemEmp = itemEmp.add(l.getCalculatedAmount());
                 }
             }
+            BigDecimal itemLop = item.getLopAmount() != null ? item.getLopAmount() : BigDecimal.ZERO;
+            BigDecimal expectedNet = itemEarn.subtract(itemDed).subtract(itemLop).max(BigDecimal.ZERO);
             if (itemEarn.compareTo(item.getTotalEarnings()) != 0
                     || itemDed.compareTo(item.getTotalDeductions()) != 0
                     || itemEmp.compareTo(item.getTotalEmployerContributions()) != 0
-                    || itemEarn.subtract(itemDed).compareTo(item.getNetPayable()) != 0) {
-                throw new IllegalStateException("Payroll item totals do not reconcile with component lines");
+                    || expectedNet.compareTo(item.getNetPayable()) != 0) {
+                throw new IllegalStateException("Payroll item totals do not reconcile with component lines and LOP deduction");
             }
             runEarn = runEarn.add(itemEarn);
             runDed = runDed.add(itemDed);
@@ -386,6 +409,17 @@ public class PayrollRunService {
         run.setFinalizedAt(OffsetDateTime.now());
         PayrollRun saved = runRepository.save(run);
         payrollAttendanceLopService.lockAttendanceAndSealSnapshots(organizationId, saved, period, actorUserId);
+        // Verify every finalized item's applied LOP matches its sealed attendance snapshot exactly
+        for (Map<String, Object> snap : payrollAttendanceLopService.listSnapshotsForRun(organizationId, saved.getId())) {
+            UUID empId = (UUID) snap.get("employeeId");
+            BigDecimal snapLop = (BigDecimal) snap.get("lopAmount");
+            PayrollRunItem item = items.stream().filter(i -> i.getEmployeeId().equals(empId)).findFirst().orElse(null);
+            if (item != null && item.getLopAmount().compareTo(snapLop) != 0) {
+                throw new IllegalStateException("LOP mismatch for employee " + item.getEmployeeCodeSnapshot()
+                        + ": payroll item LOP (" + item.getLopAmount()
+                        + ") does not match sealed attendance snapshot LOP (" + snapLop + ")");
+            }
+        }
         auditLogService.logEvent(organizationId, actorUserId, actorEmail, "HR_PAYROLL_RUN_FINALIZED",
                 "Finalized payroll run #" + saved.getRunNumber() + " for period " + period.getPeriodName());
         return toResponse(saved, period);
@@ -484,6 +518,9 @@ public class PayrollRunService {
         r.setStructureCode(item.getStructureCodeSnapshot());
         r.setEligibleDays(item.getEligibleDays());
         r.setTotalPeriodDays(item.getTotalPeriodDays());
+        r.setGrossBeforeLop(item.getGrossBeforeLop());
+        r.setLopDays(item.getLopDays());
+        r.setLopAmount(item.getLopAmount());
         r.setTotalEarnings(item.getTotalEarnings());
         r.setTotalDeductions(item.getTotalDeductions());
         r.setTotalEmployerContributions(item.getTotalEmployerContributions());

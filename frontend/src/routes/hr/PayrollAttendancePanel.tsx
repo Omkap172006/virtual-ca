@@ -65,7 +65,7 @@ export const PayrollAttendancePanel: React.FC<PayrollAttendancePanelProps> = ({ 
     <div className="content-card">
       <h2 style={{ marginTop: 0 }}>{t('payrollLop.title', 'Payroll Attendance & LOP Policy')}</h2>
       <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-        {t('payrollLop.subtitle', 'Configure how attendance and approved unpaid leave derive Loss of Pay (LOP). Defaults preserve existing payroll behavior until enabled.')}
+        {t('payrollLop.subtitle', 'Configure how attendance and approved unpaid leave derive actual Loss of Pay (LOP) deductions applied to payroll net payable, taxable earnings, and GL salary expense accrual. Defaults preserve existing payroll behavior until enabled.')}
       </p>
 
       <form onSubmit={handleSavePolicy} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '20px', alignItems: 'end' }}>
@@ -154,8 +154,8 @@ export const PayrollAttendancePanel: React.FC<PayrollAttendancePanelProps> = ({ 
               <th>Paid / Unpaid Leave</th>
               <th>Half / Hol / Off</th>
               <th>LOP Days</th>
-              <th>Gross Before → After</th>
-              <th>LOP Amount</th>
+              <th>Gross Before → After LOP</th>
+              <th>Applied LOP Deduction</th>
               <th>Lock</th>
             </tr>
           </thead>
