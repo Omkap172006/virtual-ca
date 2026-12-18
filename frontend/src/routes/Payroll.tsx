@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useHrApi } from '../hooks/useHrApi';
 import SalaryManagementView from './hr/SalaryManagementView';
+import PayrollRunsView from './hr/PayrollRunsView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -13,7 +14,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -484,6 +485,13 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('salaryAssignments')}
             >
               {t('salary.tabs.assignments', 'Salary Assignments')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'payrollRuns' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('payrollRuns')}
+            >
+              {t('payroll.tabs.runs', 'Payroll Runs')}
             </button>
           </div>
         </div>
@@ -1001,6 +1009,9 @@ export const Payroll: React.FC = () => {
           onError={setError}
           onSuccess={setSuccessMsg}
         />
+      )}
+      {activeTab === 'payrollRuns' && (
+        <PayrollRunsView onError={setError} onSuccess={setSuccessMsg} />
       )}
     </div>
   );

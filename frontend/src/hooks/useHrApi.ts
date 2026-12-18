@@ -15,6 +15,12 @@ import {
   EmployeeStatusRequest,
   EmploymentStatus,
   PaginatedEmployees,
+  PayrollPeriodRequest,
+  PayrollPeriodResponse,
+  PayrollReasonRequest,
+  PayrollRunCreateRequest,
+  PayrollRunItemResponse,
+  PayrollRunResponse,
   SalaryComponentRequest,
   SalaryComponentResponse,
   SalaryStructureRequest,
@@ -247,6 +253,102 @@ export const useHrApi = () => {
     [request]
   );
 
+  const listPayrollPeriods = useCallback(
+    async (orgId: string): Promise<PayrollPeriodResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/periods?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createPayrollPeriod = useCallback(
+    async (orgId: string, payload: PayrollPeriodRequest): Promise<PayrollPeriodResponse> =>
+      request('POST', `/api/hr/payroll/periods?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const closePayrollPeriod = useCallback(
+    async (orgId: string, periodId: string): Promise<PayrollPeriodResponse> =>
+      request('POST', `/api/hr/payroll/periods/${periodId}/close?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listPayrollRuns = useCallback(
+    async (orgId: string): Promise<PayrollRunResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/runs?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('GET', `/api/hr/payroll/runs/${runId}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const createPayrollRun = useCallback(
+    async (orgId: string, payload: PayrollRunCreateRequest): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const calculatePayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/calculate?organizationId=${orgId}`),
+    [request]
+  );
+
+  const recalculatePayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/recalculate?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listPayrollRunItems = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunItemResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/runs/${runId}/items?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollRunItem = useCallback(
+    async (orgId: string, runId: string, itemId: string): Promise<PayrollRunItemResponse> =>
+      request('GET', `/api/hr/payroll/runs/${runId}/items/${itemId}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const submitPayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
+  const approvePayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/approve?organizationId=${orgId}`),
+    [request]
+  );
+
+  const rejectPayrollRun = useCallback(
+    async (orgId: string, runId: string, payload: PayrollReasonRequest): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/reject?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const finalizePayrollRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/finalize?organizationId=${orgId}`),
+    [request]
+  );
+
+  const cancelPayrollRun = useCallback(
+    async (orgId: string, runId: string, payload: PayrollReasonRequest): Promise<PayrollRunResponse> =>
+      request('POST', `/api/hr/payroll/runs/${runId}/cancel?organizationId=${orgId}`, payload),
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -276,6 +378,21 @@ export const useHrApi = () => {
       endEmployeeSalaryAssignment,
       cancelEmployeeSalaryAssignment,
       listCoaAccounts,
+      listPayrollPeriods,
+      createPayrollPeriod,
+      closePayrollPeriod,
+      listPayrollRuns,
+      getPayrollRun,
+      createPayrollRun,
+      calculatePayrollRun,
+      recalculatePayrollRun,
+      listPayrollRunItems,
+      getPayrollRunItem,
+      submitPayrollRun,
+      approvePayrollRun,
+      rejectPayrollRun,
+      finalizePayrollRun,
+      cancelPayrollRun,
     }),
     [
       listDepartments,
@@ -305,6 +422,21 @@ export const useHrApi = () => {
       endEmployeeSalaryAssignment,
       cancelEmployeeSalaryAssignment,
       listCoaAccounts,
+      listPayrollPeriods,
+      createPayrollPeriod,
+      closePayrollPeriod,
+      listPayrollRuns,
+      getPayrollRun,
+      createPayrollRun,
+      calculatePayrollRun,
+      recalculatePayrollRun,
+      listPayrollRunItems,
+      getPayrollRunItem,
+      submitPayrollRun,
+      approvePayrollRun,
+      rejectPayrollRun,
+      finalizePayrollRun,
+      cancelPayrollRun,
     ]
   );
 };

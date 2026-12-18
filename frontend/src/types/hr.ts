@@ -257,3 +257,101 @@ export interface CoaAccountOption {
   active?: boolean;
   isActive?: boolean;
 }
+
+export type PayrollPeriodStatus = 'OPEN' | 'CLOSED';
+export type PayrollRunStatus = 'DRAFT' | 'CALCULATED' | 'SUBMITTED' | 'APPROVED' | 'FINALIZED' | 'CANCELLED';
+export type PayrollItemCalculationStatus = 'CALCULATED' | 'FAILED';
+
+export interface PayrollPeriodRequest {
+  payrollYear: number;
+  payrollMonth: number;
+  periodName?: string;
+}
+
+export interface PayrollPeriodResponse {
+  id: string;
+  organizationId: string;
+  periodName: string;
+  payrollYear: number;
+  payrollMonth: number;
+  periodStart: string;
+  periodEnd: string;
+  status: PayrollPeriodStatus;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PayrollRunCreateRequest {
+  payrollPeriodId: string;
+}
+
+export interface PayrollReasonRequest {
+  reason: string;
+}
+
+export interface PayrollRunItemLineResponse {
+  id: string;
+  assignmentId?: string | null;
+  segmentStart: string;
+  segmentEnd: string;
+  segmentDays: number;
+  salaryComponentId: string;
+  componentCode: string;
+  componentName: string;
+  category: SalaryComponentCategory;
+  calculationMethod: SalaryCalculationMethod;
+  taxable: boolean;
+  configuredAmount?: number | null;
+  configuredPercentage?: number | null;
+  calculatedAmount: number;
+  glAccountId?: string | null;
+  displayOrder: number;
+}
+
+export interface PayrollRunItemResponse {
+  id: string;
+  payrollRunId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  primaryAssignmentId?: string | null;
+  salaryStructureId?: string | null;
+  structureCode?: string | null;
+  eligibleDays: number;
+  totalPeriodDays: number;
+  totalEarnings: number;
+  totalDeductions: number;
+  totalEmployerContributions: number;
+  netPayable: number;
+  taxableEarnings: number;
+  calculationStatus: PayrollItemCalculationStatus;
+  errorMessage?: string | null;
+  lines: PayrollRunItemLineResponse[];
+}
+
+export interface PayrollRunResponse {
+  id: string;
+  organizationId: string;
+  payrollPeriodId: string;
+  periodName: string;
+  periodStart: string;
+  periodEnd: string;
+  runNumber: number;
+  status: PayrollRunStatus;
+  employeeCount: number;
+  failedCount: number;
+  totalEarnings: number;
+  totalDeductions: number;
+  totalEmployerContributions: number;
+  totalNetPayable: number;
+  totalTaxableEarnings: number;
+  calculatedAt?: string | null;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  finalizedAt?: string | null;
+  cancelledAt?: string | null;
+  rejectionReason?: string | null;
+  cancellationReason?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
