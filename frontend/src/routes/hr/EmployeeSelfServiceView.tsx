@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useHrApi } from '../../hooks/useHrApi';
+import MyLeaveSection from './MyLeaveSection';
 import {
   EmployeeResponse,
   EmployeeSalaryAssignmentResponse,
@@ -432,6 +433,7 @@ export const EmployeeSelfServiceView: React.FC = () => {
           </table>
         )}
       </div>
+      <MyLeaveSection onError={setError} onSuccess={setSuccessMsg} />
     </div>
   );
 };

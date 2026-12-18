@@ -35,8 +35,17 @@ import {
   ExpenseReimbursementAllocationResponse,
   ExpenseReimbursementRequest,
   ExpenseSummaryReportResponse,
+  LeaveApplicationRequest,
+  LeaveApplicationResponse,
+  LeaveApplicationStatus,
+  LeaveBalanceResponse,
+  LeavePolicyRequest,
+  LeavePolicyResponse,
+  LeaveTypeRequest,
+  LeaveTypeResponse,
   PaginatedEmployees,
   PaginatedExpenseClaimRegister,
+  PaginatedLeaveApplications,
   PaginatedExpenseClaims,
   PaginatedPayrollRegister,
   PayrollAccountingRecordResponse,
@@ -933,6 +942,123 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 15B: Leave Management Foundation
+  const listLeaveTypes = useCallback(
+    async (orgId: string, activeOnly?: boolean): Promise<LeaveTypeResponse[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (activeOnly !== undefined) q.set('activeOnly', String(activeOnly));
+      const res = await request('GET', `/api/hr/leave/types?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createLeaveType = useCallback(
+    async (orgId: string, payload: LeaveTypeRequest): Promise<LeaveTypeResponse> =>
+      request('POST', `/api/hr/leave/types?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const setLeaveTypeActive = useCallback(
+    async (orgId: string, id: string, active: boolean): Promise<LeaveTypeResponse> =>
+      request('POST', `/api/hr/leave/types/${id}/${active ? 'activate' : 'deactivate'}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listLeavePolicies = useCallback(
+    async (orgId: string): Promise<LeavePolicyResponse[]> => {
+      const res = await request('GET', `/api/hr/leave/policies?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createLeavePolicy = useCallback(
+    async (orgId: string, payload: LeavePolicyRequest): Promise<LeavePolicyResponse> =>
+      request('POST', `/api/hr/leave/policies?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listOrgLeaveBalances = useCallback(
+    async (orgId: string, leaveYear: number): Promise<LeaveBalanceResponse[]> => {
+      const res = await request('GET', `/api/hr/leave/balances?organizationId=${orgId}&leaveYear=${leaveYear}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const recordLeaveOpeningBalance = useCallback(
+    async (orgId: string, payload: { employeeId: string; leaveTypeId: string; leaveYear: number; days: number; remarks?: string }): Promise<LeaveBalanceResponse> =>
+      request('POST', `/api/hr/leave/balances/opening?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const adjustLeaveBalance = useCallback(
+    async (orgId: string, payload: { employeeId: string; leaveTypeId: string; leaveYear: number; days: number; remarks: string }): Promise<LeaveBalanceResponse> =>
+      request('POST', `/api/hr/leave/balances/adjust?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const searchLeaveApplications = useCallback(
+    async (orgId: string, params?: { employeeId?: string; status?: LeaveApplicationStatus; page?: number; size?: number }): Promise<PaginatedLeaveApplications> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (params?.employeeId) q.set('employeeId', params.employeeId);
+      if (params?.status) q.set('status', params.status);
+      if (params?.page !== undefined) q.set('page', String(params.page));
+      if (params?.size !== undefined) q.set('size', String(params.size));
+      return request('GET', `/api/hr/leave/applications?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const createLeaveApplication = useCallback(
+    async (orgId: string, payload: LeaveApplicationRequest): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/leave/applications?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitLeaveApplication = useCallback(
+    async (orgId: string, appId: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/leave/applications/${appId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listMyLeaveTypes = useCallback(
+    async (orgId: string): Promise<LeaveTypeResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/leave/types?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listMyLeaveBalances = useCallback(
+    async (orgId: string, leaveYear: number): Promise<LeaveBalanceResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/leave/balances?organizationId=${orgId}&leaveYear=${leaveYear}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listMyLeaveApplications = useCallback(
+    async (orgId: string): Promise<LeaveApplicationResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/leave/applications?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createMyLeaveApplication = useCallback(
+    async (orgId: string, payload: Omit<LeaveApplicationRequest, 'employeeId'>): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/self-service/leave/applications?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitMyLeaveApplication = useCallback(
+    async (orgId: string, appId: string): Promise<LeaveApplicationResponse> =>
+      request('POST', `/api/hr/self-service/leave/applications/${appId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -1049,6 +1175,22 @@ export const useHrApi = () => {
       getExpenseClaimRegister,
       getExpenseAgingReport,
       getExpenseAccountingReconciliation,
+      listLeaveTypes,
+      createLeaveType,
+      setLeaveTypeActive,
+      listLeavePolicies,
+      createLeavePolicy,
+      listOrgLeaveBalances,
+      recordLeaveOpeningBalance,
+      adjustLeaveBalance,
+      searchLeaveApplications,
+      createLeaveApplication,
+      submitLeaveApplication,
+      listMyLeaveTypes,
+      listMyLeaveBalances,
+      listMyLeaveApplications,
+      createMyLeaveApplication,
+      submitMyLeaveApplication,
     }),
     [
       listDepartments,
@@ -1165,6 +1307,22 @@ export const useHrApi = () => {
       getExpenseClaimRegister,
       getExpenseAgingReport,
       getExpenseAccountingReconciliation,
+      listLeaveTypes,
+      createLeaveType,
+      setLeaveTypeActive,
+      listLeavePolicies,
+      createLeavePolicy,
+      listOrgLeaveBalances,
+      recordLeaveOpeningBalance,
+      adjustLeaveBalance,
+      searchLeaveApplications,
+      createLeaveApplication,
+      submitLeaveApplication,
+      listMyLeaveTypes,
+      listMyLeaveBalances,
+      listMyLeaveApplications,
+      createMyLeaveApplication,
+      submitMyLeaveApplication,
     ]
   );
 };

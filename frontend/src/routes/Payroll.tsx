@@ -8,6 +8,7 @@ import TaxTdsView from './hr/TaxTdsView';
 import PayrollReportsView from './hr/PayrollReportsView';
 import EmployeeSelfServiceView from './hr/EmployeeSelfServiceView';
 import ExpensesView from './hr/ExpensesView';
+import LeaveManagementView from './hr/LeaveManagementView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -18,7 +19,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds' | 'reports' | 'expenses';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds' | 'reports' | 'expenses' | 'leave';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -520,6 +521,13 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('expenses')}
             >
               {t('expenses.tabs.expenses', 'Expenses')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'leave' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('leave')}
+            >
+              {t('leave.tabs.leave', 'Leave')}
             </button>
           </div>
         </div>
@@ -1049,6 +1057,9 @@ export const Payroll: React.FC = () => {
       )}
       {activeTab === 'expenses' && (
         <ExpensesView employees={employees} onError={setError} onSuccess={setSuccessMsg} />
+      )}
+      {activeTab === 'leave' && (
+        <LeaveManagementView employees={employees} onError={setError} onSuccess={setSuccessMsg} />
       )}
     </div>
   );

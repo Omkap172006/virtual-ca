@@ -1047,3 +1047,112 @@ export interface ExpenseAccountingReconciliationResponse {
   outstandingPayable: number;
   mismatches: ExpenseReconciliationMismatchRow[];
 }
+
+export type LeaveAccrualFrequency = 'ANNUAL' | 'MONTHLY' | 'QUARTERLY' | 'NONE';
+export type LeaveSession = 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
+export type LeaveApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface LeaveTypeRequest {
+  code: string;
+  name: string;
+  description?: string;
+  paid: boolean;
+  allowHalfDay: boolean;
+  requiresApproval: boolean;
+  carryForwardAllowed: boolean;
+  maxCarryForwardDays?: number | null;
+  encashable: boolean;
+  allowNegativeBalance: boolean;
+  active: boolean;
+}
+
+export interface LeaveTypeResponse extends LeaveTypeRequest {
+  id: string;
+  organizationId: string;
+  version: number;
+}
+
+export interface LeavePolicyRequest {
+  leaveTypeId: string;
+  policyName: string;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  annualEntitlementDays: number;
+  accrualFrequency: LeaveAccrualFrequency;
+  maxConsecutiveDays?: number | null;
+  employmentType?: EmploymentType | null;
+  departmentId?: string | null;
+  carryForwardAllowed: boolean;
+  maxCarryForwardDays?: number | null;
+  active: boolean;
+}
+
+export interface LeavePolicyResponse extends LeavePolicyRequest {
+  id: string;
+  organizationId: string;
+  leaveTypeCode?: string | null;
+  leaveTypeName?: string | null;
+  departmentName?: string | null;
+  version: number;
+}
+
+export interface LeaveBalanceResponse {
+  id: string;
+  organizationId: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  leaveTypeId: string;
+  leaveTypeCode?: string | null;
+  leaveTypeName?: string | null;
+  paid: boolean;
+  allowNegativeBalance: boolean;
+  leaveYear: number;
+  openingBalance: number;
+  accruedDays: number;
+  usedDays: number;
+  pendingDays: number;
+  lapsedDays: number;
+  closingBalance: number;
+  availableDays: number;
+}
+
+export interface LeaveApplicationRequest {
+  employeeId?: string;
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  startSession: LeaveSession;
+  endSession: LeaveSession;
+  reason?: string;
+}
+
+export interface LeaveApplicationResponse {
+  id: string;
+  organizationId: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  leaveTypeId: string;
+  leaveTypeCode?: string | null;
+  leaveTypeName?: string | null;
+  paid: boolean;
+  applicationNumber: string;
+  startDate: string;
+  endDate: string;
+  startSession: LeaveSession;
+  endSession: LeaveSession;
+  totalDays: number;
+  reason?: string | null;
+  status: LeaveApplicationStatus;
+  submittedAt?: string | null;
+}
+
+export interface PaginatedLeaveApplications {
+  content: LeaveApplicationResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
