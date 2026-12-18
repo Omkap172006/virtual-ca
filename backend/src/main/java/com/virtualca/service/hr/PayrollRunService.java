@@ -186,15 +186,24 @@ public class PayrollRunService {
             BigDecimal lopAmount = BigDecimal.ZERO;
             BigDecimal adjustedNet = calc.netPayable();
             BigDecimal adjustedTaxable = calc.taxableEarnings();
+            boolean itemSuccess = calc.success();
+            String itemError = calc.errorMessage();
             if (calc.success()) {
                 PayrollAttendanceSnapshot snap = payrollAttendanceLopService.calculateAndUpsertSnapshotForItem(
                         organizationId, run, period, emp, calc.totalEarnings(), actorUserId);
                 lopDays = snap.getLopDays();
                 lopAmount = snap.getLopAmount();
-                adjustedNet = calc.totalEarnings()
+                BigDecimal rawNet = calc.totalEarnings()
                         .subtract(calc.totalDeductions())
-                        .subtract(lopAmount)
-                        .max(BigDecimal.ZERO);
+                        .subtract(lopAmount);
+                if (rawNet.compareTo(BigDecimal.ZERO) < 0) {
+                    itemSuccess = false;
+                    itemError = "Total deductions (" + calc.totalDeductions() + ") plus LOP (" + lopAmount
+                            + ") exceed gross earnings (" + calc.totalEarnings() + ")";
+                    adjustedNet = rawNet;
+                } else {
+                    adjustedNet = rawNet;
+                }
                 adjustedTaxable = calc.taxableEarnings()
                         .subtract(lopAmount)
                         .max(BigDecimal.ZERO);
@@ -219,8 +228,8 @@ public class PayrollRunService {
             item.setTotalEmployerContributions(calc.totalEmployerContributions());
             item.setNetPayable(adjustedNet);
             item.setTaxableEarnings(adjustedTaxable);
-            item.setCalculationStatus(calc.success() ? PayrollItemCalculationStatus.CALCULATED : PayrollItemCalculationStatus.FAILED);
-            item.setErrorMessage(calc.errorMessage());
+            item.setCalculationStatus(itemSuccess ? PayrollItemCalculationStatus.CALCULATED : PayrollItemCalculationStatus.FAILED);
+            item.setErrorMessage(itemError);
 
             PayrollRunItem savedItem = itemRepository.save(item);
             if (!calc.lines().isEmpty()) {
@@ -230,7 +239,7 @@ public class PayrollRunService {
                 itemLineRepository.saveAll(calc.lines());
             }
 
-            if (calc.success()) {
+            if (itemSuccess) {
                 sumEarnings = sumEarnings.add(calc.totalEarnings());
                 sumDeductions = sumDeductions.add(calc.totalDeductions());
                 sumEmployerContrib = sumEmployerContrib.add(calc.totalEmployerContributions());
@@ -384,7 +393,11 @@ public class PayrollRunService {
                 }
             }
             BigDecimal itemLop = item.getLopAmount() != null ? item.getLopAmount() : BigDecimal.ZERO;
-            BigDecimal expectedNet = itemEarn.subtract(itemDed).subtract(itemLop).max(BigDecimal.ZERO);
+            BigDecimal expectedNet = itemEarn.subtract(itemDed).subtract(itemLop);
+            if (expectedNet.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalStateException("Total deductions plus LOP exceed gross earnings for employee "
+                        + item.getEmployeeCodeSnapshot());
+            }
             if (itemEarn.compareTo(item.getTotalEarnings()) != 0
                     || itemDed.compareTo(item.getTotalDeductions()) != 0
                     || itemEmp.compareTo(item.getTotalEmployerContributions()) != 0

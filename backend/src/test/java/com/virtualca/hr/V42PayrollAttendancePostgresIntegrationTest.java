@@ -320,6 +320,128 @@ public class V42PayrollAttendancePostgresIntegrationTest {
     }
 
     @Test
+    void multiAccountLopWithPfDeductionBalancesAndExcessDeductionsFailExplicitly() {
+        Fixture f = createFixture();
+        String suf = UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+
+        ChartOfAccount basicExp = new ChartOfAccount();
+        basicExp.setOrganizationId(f.orgId()); basicExp.setAccountCode("5101-" + suf);
+        basicExp.setAccountName("Basic Salary Exp"); basicExp.setAccountType(AccountType.EXPENSE);
+        basicExp.setNormalBalance(NormalBalance.DEBIT); basicExp.setActive(true);
+        basicExp = coaRepository.save(basicExp);
+
+        ChartOfAccount hraExp = new ChartOfAccount();
+        hraExp.setOrganizationId(f.orgId()); hraExp.setAccountCode("5102-" + suf);
+        hraExp.setAccountName("HRA Exp"); hraExp.setAccountType(AccountType.EXPENSE);
+        hraExp.setNormalBalance(NormalBalance.DEBIT); hraExp.setActive(true);
+        hraExp = coaRepository.save(hraExp);
+
+        ChartOfAccount pfLiab = new ChartOfAccount();
+        pfLiab.setOrganizationId(f.orgId()); pfLiab.setAccountCode("2101-" + suf);
+        pfLiab.setAccountName("PF Payable"); pfLiab.setAccountType(AccountType.LIABILITY);
+        pfLiab.setNormalBalance(NormalBalance.CREDIT); pfLiab.setActive(true);
+        pfLiab = coaRepository.save(pfLiab);
+
+        ChartOfAccount netPayAcct = new ChartOfAccount();
+        netPayAcct.setOrganizationId(f.orgId()); netPayAcct.setAccountCode("2102-" + suf);
+        netPayAcct.setAccountName("Net Salary Payable"); netPayAcct.setAccountType(AccountType.LIABILITY);
+        netPayAcct.setNormalBalance(NormalBalance.CREDIT); netPayAcct.setActive(true);
+        netPayAcct = coaRepository.save(netPayAcct);
+
+        SalaryComponentRequest basicReq = new SalaryComponentRequest();
+        basicReq.setCode("BASIC"); basicReq.setName("Basic"); basicReq.setCategory(SalaryComponentCategory.EARNING);
+        basicReq.setCalculationMethod(SalaryCalculationMethod.FIXED); basicReq.setTaxable(true);
+        basicReq.setGlAccountId(basicExp.getId()); basicReq.setActive(true);
+        SalaryComponentResponse basicComp = componentService.createComponent(f.orgId(), basicReq, f.ownerId(), f.ownerEmail());
+
+        SalaryComponentRequest hraReq = new SalaryComponentRequest();
+        hraReq.setCode("HRA"); hraReq.setName("HRA"); hraReq.setCategory(SalaryComponentCategory.EARNING);
+        hraReq.setCalculationMethod(SalaryCalculationMethod.FIXED); hraReq.setTaxable(true);
+        hraReq.setGlAccountId(hraExp.getId()); hraReq.setActive(true);
+        SalaryComponentResponse hraComp = componentService.createComponent(f.orgId(), hraReq, f.ownerId(), f.ownerEmail());
+
+        SalaryComponentRequest pfReq = new SalaryComponentRequest();
+        pfReq.setCode("PF"); pfReq.setName("Provident Fund"); pfReq.setCategory(SalaryComponentCategory.DEDUCTION);
+        pfReq.setCalculationMethod(SalaryCalculationMethod.FIXED); pfReq.setTaxable(false);
+        pfReq.setGlAccountId(pfLiab.getId()); pfReq.setActive(true);
+        SalaryComponentResponse pfComp = componentService.createComponent(f.orgId(), pfReq, f.ownerId(), f.ownerEmail());
+
+        SalaryStructureLineRequest l1 = new SalaryStructureLineRequest();
+        l1.setSalaryComponentId(basicComp.getId()); l1.setCalculationMethod(SalaryCalculationMethod.FIXED);
+        l1.setAmount(new BigDecimal("20000.00")); l1.setDisplayOrder(1);
+
+        SalaryStructureLineRequest l2 = new SalaryStructureLineRequest();
+        l2.setSalaryComponentId(hraComp.getId()); l2.setCalculationMethod(SalaryCalculationMethod.FIXED);
+        l2.setAmount(new BigDecimal("10000.00")); l2.setDisplayOrder(2);
+
+        SalaryStructureLineRequest l3 = new SalaryStructureLineRequest();
+        l3.setSalaryComponentId(pfComp.getId()); l3.setCalculationMethod(SalaryCalculationMethod.FIXED);
+        l3.setAmount(new BigDecimal("1800.00")); l3.setDisplayOrder(3);
+
+        SalaryStructureRequest stReq = new SalaryStructureRequest();
+        stReq.setCode("MULTI-" + suf); stReq.setName("Multi Acct Structure"); stReq.setActive(true);
+        stReq.setLines(List.of(l1, l2, l3));
+        SalaryStructureResponse struct = structureService.createStructure(f.orgId(), stReq, f.ownerId(), f.ownerEmail());
+
+        EmployeeSalaryAssignmentRequest aReq = new EmployeeSalaryAssignmentRequest();
+        aReq.setSalaryStructureId(struct.getId()); aReq.setEffectiveFrom(LocalDate.of(2026, 1, 1));
+        assignmentService.createAssignment(f.orgId(), f.empId(), aReq, f.ownerId(), f.ownerEmail());
+
+        // 2 LOP days in 30-day April 2026 -> Rs 2,000.00 LOP; Gross 30,000 - PF 1,800 - LOP 2,000 = 26,200 Net
+        for (int day : List.of(10, 11)) {
+            AttendanceRecordRequest ar = new AttendanceRecordRequest();
+            ar.setEmployeeId(f.empId()); ar.setAttendanceDate(LocalDate.of(2026, 4, day));
+            ar.setStatus(AttendanceStatus.ABSENT);
+            attendanceService.create(f.orgId(), ar, f.ownerId(), f.ownerEmail());
+        }
+
+        lopService.savePolicy(f.orgId(), Map.of("enabled", true, "deductAbsent", true, "missingAttendanceTreatment", "IGNORE"),
+                f.ownerId(), f.ownerEmail());
+
+        PayrollPeriodRequest pReq = new PayrollPeriodRequest();
+        pReq.setPeriodName("Apr Multi " + suf); pReq.setPayrollYear(2026); pReq.setPayrollMonth(4);
+        pReq.setPeriodStart(LocalDate.of(2026, 4, 1)); pReq.setPeriodEnd(LocalDate.of(2026, 4, 30));
+        PayrollPeriodResponse period = periodService.createPeriod(f.orgId(), pReq, f.ownerId(), f.ownerEmail());
+
+        PayrollRunResponse run = runService.createRun(f.orgId(), period.getId(), f.ownerId(), f.ownerEmail());
+        PayrollRunResponse calc = runService.calculateRun(f.orgId(), run.getId(), false, f.ownerId(), f.ownerEmail());
+        assertEquals(0, new BigDecimal("26200.00").compareTo(calc.getTotalNetPayable()));
+
+        runService.submitRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+        runService.approveRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+        runService.finalizeRun(f.orgId(), run.getId(), f.ownerId(), f.ownerEmail());
+
+        PayrollAccrualPostRequest accrualReq = new PayrollAccrualPostRequest();
+        accrualReq.setPostingDate(LocalDate.of(2026, 4, 30));
+        accrualReq.setNetSalaryPayableAccountId(netPayAcct.getId());
+        PayrollAccountingRecordResponse accrual = payrollAccountingService.postAccrual(
+                f.orgId(), run.getId(), accrualReq, f.ownerId(), f.ownerEmail());
+
+        List<JournalEntryLine> jeLines = journalEntryLineRepository.findByJournalEntryIdOrderByLineNumberAsc(accrual.getJournalEntryId());
+        BigDecimal totalDr = jeLines.stream().map(JournalEntryLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalCr = jeLines.stream().map(JournalEntryLine::getCreditAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Dr Basic 18,000 + Dr HRA 10,000 = 28,000; Cr PF 1,800 + Cr Net Payable 26,200 = 28,000
+        assertEquals(0, new BigDecimal("28000.00").compareTo(totalDr));
+        assertEquals(0, new BigDecimal("28000.00").compareTo(totalCr));
+
+        // Verify excess deductions (PF 1,800 + 29 LOP days = 29,000 > 30,000) fail explicitly rather than clamping to 0
+        PayrollPeriodRequest pReq2 = new PayrollPeriodRequest();
+        pReq2.setPeriodName("May Excess " + suf); pReq2.setPayrollYear(2026); pReq2.setPayrollMonth(5);
+        pReq2.setPeriodStart(LocalDate.of(2026, 5, 1)); pReq2.setPeriodEnd(LocalDate.of(2026, 5, 31));
+        PayrollPeriodResponse period2 = periodService.createPeriod(f.orgId(), pReq2, f.ownerId(), f.ownerEmail());
+        for (int day = 1; day <= 30; day++) {
+            AttendanceRecordRequest ar = new AttendanceRecordRequest();
+            ar.setEmployeeId(f.empId()); ar.setAttendanceDate(LocalDate.of(2026, 5, day));
+            ar.setStatus(AttendanceStatus.ABSENT);
+            attendanceService.create(f.orgId(), ar, f.ownerId(), f.ownerEmail());
+        }
+        PayrollRunResponse run2 = runService.createRun(f.orgId(), period2.getId(), f.ownerId(), f.ownerEmail());
+        PayrollRunResponse calc2 = runService.calculateRun(f.orgId(), run2.getId(), false, f.ownerId(), f.ownerEmail());
+        assertEquals(1, calc2.getFailedCount());
+        assertThrows(IllegalStateException.class, () -> runService.submitRun(f.orgId(), run2.getId(), f.ownerId(), f.ownerEmail()));
+    }
+
+    @Test
     void securityFilterChainEnforcesAdminOnlyPolicyAndTenantIsolation() throws Exception {
         Fixture f = createFixture();
         mockMvc.perform(get("/api/hr/payroll/attendance/policy")
