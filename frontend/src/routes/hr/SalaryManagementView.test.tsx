@@ -273,7 +273,7 @@ describe('SalaryManagementView via Payroll', () => {
     const fetchSpy = setupFetch({ role: 'MEMBER' });
     const { unmount } = renderPayroll();
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Access restricted'));
-    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/salary-')).length).toBe(0);
+    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/salary-') && !String(u).includes('/self-service/')).length).toBe(0);
     unmount();
 
     setupFetch();

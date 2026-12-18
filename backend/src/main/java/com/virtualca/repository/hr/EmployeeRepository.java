@@ -34,6 +34,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
     boolean existsByOrganizationIdAndUserId(UUID organizationId, UUID userId);
 
+    Optional<Employee> findByOrganizationIdAndUserId(UUID organizationId, UUID userId);
+
     boolean existsByOrganizationIdAndUserIdAndIdNot(UUID organizationId, UUID userId, UUID id);
 
     @Query("""

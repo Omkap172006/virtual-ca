@@ -422,7 +422,10 @@ describe('PayrollRunsView via Payroll', () => {
     renderPayroll();
 
     await screen.findByText(/Only organization OWNER and ADMIN users can view or manage employee records/i);
-    const hrCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/hr/'));
+    const hrCalls = fetchSpy.mock.calls.filter(([u]) => {
+      const s = String(u);
+      return s.includes('/api/hr/') && !s.includes('/api/hr/self-service/');
+    });
     expect(hrCalls).toHaveLength(0);
   });
 

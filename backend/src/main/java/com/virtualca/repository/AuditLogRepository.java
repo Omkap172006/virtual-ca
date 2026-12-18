@@ -10,5 +10,6 @@ import java.util.UUID;
 @Repository
 public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
     List<AuditLog> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
+    List<AuditLog> findTop50ByOrganizationIdAndEventTypeStartingWithOrderByCreatedAtDesc(UUID organizationId, String prefix);
 }
 

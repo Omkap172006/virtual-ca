@@ -5,6 +5,8 @@ import { useHrApi } from '../hooks/useHrApi';
 import SalaryManagementView from './hr/SalaryManagementView';
 import PayrollRunsView from './hr/PayrollRunsView';
 import TaxTdsView from './hr/TaxTdsView';
+import PayrollReportsView from './hr/PayrollReportsView';
+import EmployeeSelfServiceView from './hr/EmployeeSelfServiceView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -15,7 +17,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds' | 'reports';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -422,14 +424,17 @@ export const Payroll: React.FC = () => {
 
   if (!canManageHr) {
     return (
-      <div className="content-card" style={{ borderTop: '3px solid #FF6600' }}>
-        <h1 style={{ marginTop: 0 }}>{t('hr.title', 'Payroll & Employee Management')}</h1>
-        <div className="message error" role="alert">
-          {t(
-            'hr.restrictedAccess',
-            'Access restricted: Only organization OWNER and ADMIN users can view or manage employee records.'
-          )}
+      <div>
+        <div className="content-card" style={{ borderTop: '3px solid #FF6600', marginBottom: '16px' }}>
+          <h1 style={{ marginTop: 0 }}>{t('hr.title', 'Payroll & Employee Management')}</h1>
+          <div className="message error" role="alert">
+            {t(
+              'hr.restrictedAccess',
+              'Access restricted: Only organization OWNER and ADMIN users can view or manage employee records.'
+            )}
+          </div>
         </div>
+        <EmployeeSelfServiceView />
       </div>
     );
   }
@@ -500,6 +505,13 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('taxTds')}
             >
               {t('tds.tabs.taxTds', 'Tax & TDS')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'reports' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('reports')}
+            >
+              {t('payrollReports.tabs.reports', 'Reports & Exports')}
             </button>
           </div>
         </div>
@@ -1023,6 +1035,9 @@ export const Payroll: React.FC = () => {
       )}
       {activeTab === 'taxTds' && (
         <TaxTdsView employees={employees} onError={setError} onSuccess={setSuccessMsg} />
+      )}
+      {activeTab === 'reports' && (
+        <PayrollReportsView onError={setError} onSuccess={setSuccessMsg} />
       )}
     </div>
   );

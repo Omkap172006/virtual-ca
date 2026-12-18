@@ -614,3 +614,136 @@ export interface PayrollTdsCalculationResponse {
   calculationStatus: PayrollItemCalculationStatus;
   calculatedAt: string;
 }
+
+export interface PayrollReportSummaryResponse {
+  financialYear?: string | null;
+  totalRuns: number;
+  draftOrCalculatedRuns: number;
+  approvedRuns: number;
+  finalizedRuns: number;
+  cancelledRuns: number;
+  totalGrossEarnings: number;
+  totalEmployeeDeductions: number;
+  totalEmployerContributions: number;
+  totalNetPayable: number;
+  totalAccruedNetPayable: number;
+  totalPostedPayments: number;
+  totalReversedPayments: number;
+  outstandingSalaryPayable: number;
+  totalEstimatedAnnualTds: number;
+  totalActualTdsDeducted: number;
+  regimeDistribution: Record<string, number>;
+  activeEmployees: number;
+  joiningsInPeriod: number;
+  exitsInPeriod: number;
+}
+
+export interface PayrollRegisterRowResponse {
+  payrollRunItemId: string;
+  payrollRunId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName?: string | null;
+  designationName?: string | null;
+  structureCode?: string | null;
+  eligibleDays: number;
+  totalPeriodDays: number;
+  totalEarnings: number;
+  totalDeductions: number;
+  employerContributions: number;
+  netPayable: number;
+  actualTdsDeducted: number;
+  calculationStatus: PayrollItemCalculationStatus;
+  runStatus: PayrollRunStatus;
+}
+
+export interface PaginatedPayrollRegister {
+  content: PayrollRegisterRowResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
+}
+
+export interface PayrollGroupSummaryRow {
+  groupId?: string | null;
+  groupCode: string;
+  groupName: string;
+  employeeCount: number;
+  totalEarnings: number;
+  totalDeductions: number;
+  totalEmployerContributions: number;
+  totalNetPayable: number;
+}
+
+export interface PayrollComponentSummaryRow {
+  componentCode: string;
+  componentName: string;
+  category: SalaryComponentCategory;
+  totalAmount: number;
+}
+
+export interface PayrollTdsReportRow {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  financialYear: string;
+  regime?: TaxRegime | null;
+  projectedAnnualGross: number;
+  taxableIncome: number;
+  annualEstimatedTax: number;
+  tdsAlreadyDeducted: number;
+  suggestedMonthlyTds: number;
+  actualRunTdsDeducted: number;
+  remainingEstimatedTax: number;
+}
+
+export interface EmployeeJoiningExitRow {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName?: string | null;
+  designationName?: string | null;
+  joiningDate?: string | null;
+  exitDate?: string | null;
+  employmentStatus: EmploymentStatus;
+  employmentType: EmploymentType;
+}
+
+export interface EmployeeSalaryStatementResponse {
+  organizationName: string;
+  organizationGstin?: string | null;
+  payrollRunId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName?: string | null;
+  designationName?: string | null;
+  periodName: string;
+  periodStart: string;
+  periodEnd: string;
+  eligibleDays: number;
+  totalPeriodDays: number;
+  runStatus: PayrollRunStatus;
+  finalizedAt?: string | null;
+  generatedAt: string;
+  grossEarnings: number;
+  totalDeductions: number;
+  employerContributions: number;
+  netSalary: number;
+  tdsDeducted: number;
+  earningsLines: PayrollRunItemLineResponse[];
+  deductionLines: PayrollRunItemLineResponse[];
+  employerContributionLines: PayrollRunItemLineResponse[];
+}
+
+export interface PayrollAuditActivityRow {
+  id: string;
+  eventType: string;
+  description: string;
+  actorEmail?: string | null;
+  createdAt: string;
+}

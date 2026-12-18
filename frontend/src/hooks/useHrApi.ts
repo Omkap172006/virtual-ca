@@ -12,6 +12,8 @@ import {
   EmployeeSalaryAssignmentRequest,
   EmployeeSalaryAssignmentResponse,
   EmployeeSensitiveDetailsResponse,
+  EmployeeJoiningExitRow,
+  EmployeeSalaryStatementResponse,
   EmployeeStatusRequest,
   EmployeeTaxDeclarationRequest,
   EmployeeTaxDeclarationResponse,
@@ -19,15 +21,20 @@ import {
   EmployeeTaxRegimeSelectionResponse,
   EmploymentStatus,
   PaginatedEmployees,
+  PaginatedPayrollRegister,
   PayrollAccountingRecordResponse,
   PayrollAccrualPostRequest,
+  PayrollAuditActivityRow,
+  PayrollComponentSummaryRow,
   PayrollDisbursementRequest,
   PayrollEmployeePayableResponse,
+  PayrollGroupSummaryRow,
   PayrollPaymentAllocationResponse,
   PayrollPeriodRequest,
   PayrollPeriodResponse,
   PayrollReasonRequest,
   PayrollReconciliationResponse,
+  PayrollReportSummaryResponse,
   PayrollRunCreateRequest,
   PayrollRunItemResponse,
   PayrollRunResponse,
@@ -35,6 +42,7 @@ import {
   PayrollTaxConfigResponse,
   PayrollTdsCalculationResponse,
   PayrollTdsEstimateRequest,
+  PayrollTdsReportRow,
   SalaryComponentRequest,
   SalaryComponentResponse,
   SalaryStructureRequest,
@@ -501,6 +509,165 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 13G Reports, Exports & Self-Service
+  const getPayrollReportSummary = useCallback(
+    async (orgId: string, financialYear?: string, fromDate?: string, toDate?: string): Promise<PayrollReportSummaryResponse> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (financialYear) q.set('financialYear', financialYear);
+      if (fromDate) q.set('fromDate', fromDate);
+      if (toDate) q.set('toDate', toDate);
+      return request('GET', `/api/hr/payroll/reports/summary?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getPayrollRegister = useCallback(
+    async (orgId: string, runId: string, page = 0, size = 20): Promise<PaginatedPayrollRegister> => {
+      const q = new URLSearchParams({ organizationId: orgId, payrollRunId: runId, page: String(page), size: String(size) });
+      return request('GET', `/api/hr/payroll/reports/register?${q.toString()}`);
+    },
+    [request]
+  );
+
+  const getPayrollDepartmentSummary = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollGroupSummaryRow[]> => {
+      const res = await request('GET', `/api/hr/payroll/reports/departments?organizationId=${orgId}&payrollRunId=${runId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollComponentSummary = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollComponentSummaryRow[]> => {
+      const res = await request('GET', `/api/hr/payroll/reports/components?organizationId=${orgId}&payrollRunId=${runId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollTdsReport = useCallback(
+    async (orgId: string, financialYear: string, runId?: string): Promise<PayrollTdsReportRow[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, financialYear });
+      if (runId) q.set('payrollRunId', runId);
+      const res = await request('GET', `/api/hr/payroll/reports/tds?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getJoiningsExitsReport = useCallback(
+    async (orgId: string, fromDate?: string, toDate?: string): Promise<EmployeeJoiningExitRow[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (fromDate) q.set('fromDate', fromDate);
+      if (toDate) q.set('toDate', toDate);
+      const res = await request('GET', `/api/hr/payroll/reports/joinings-exits?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollAuditActivity = useCallback(
+    async (orgId: string): Promise<PayrollAuditActivityRow[]> => {
+      const res = await request('GET', `/api/hr/payroll/reports/audit-activity?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getEmployeeSalaryStatement = useCallback(
+    async (orgId: string, runId: string, employeeId: string): Promise<EmployeeSalaryStatementResponse> =>
+      request('GET', `/api/hr/payroll/reports/statement?organizationId=${orgId}&payrollRunId=${runId}&employeeId=${employeeId}`),
+    [request]
+  );
+
+  const downloadPayrollExport = useCallback(
+    async (orgId: string, path: string): Promise<Blob> => {
+      const token = sessionStorage.getItem('authToken') || localStorage.getItem('authToken') || '';
+      const res = await fetch(path, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'X-Org-Id': orgId,
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`Export failed (${res.status})`);
+      }
+      return res.blob();
+    },
+    []
+  );
+
+  // Employee Self-Service
+  const getMySelfServiceProfile = useCallback(
+    async (orgId: string): Promise<EmployeeResponse> =>
+      request('GET', `/api/hr/self-service/profile?organizationId=${orgId}`),
+    [request]
+  );
+
+  const getMySelfServiceSalary = useCallback(
+    async (orgId: string): Promise<EmployeeSalaryAssignmentResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/salary-structure?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listMySelfServicePayslips = useCallback(
+    async (orgId: string): Promise<PayrollRunResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/payslips?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getMySelfServiceStatement = useCallback(
+    async (orgId: string, runId: string): Promise<EmployeeSalaryStatementResponse> =>
+      request('GET', `/api/hr/self-service/payslips/${runId}/statement?organizationId=${orgId}`),
+    [request]
+  );
+
+  const getMySelfServiceRegimes = useCallback(
+    async (orgId: string): Promise<EmployeeTaxRegimeSelectionResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/tax-regime?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const selectMySelfServiceRegime = useCallback(
+    async (orgId: string, financialYear: string, regime: 'OLD_REGIME' | 'NEW_REGIME'): Promise<EmployeeTaxRegimeSelectionResponse> =>
+      request('POST', `/api/hr/self-service/tax-regime?organizationId=${orgId}`, { financialYear, regime }),
+    [request]
+  );
+
+  const listMySelfServiceDeclarations = useCallback(
+    async (orgId: string, financialYear: string): Promise<EmployeeTaxDeclarationResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/tax-declarations?organizationId=${orgId}&financialYear=${financialYear}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createMySelfServiceDeclaration = useCallback(
+    async (orgId: string, payload: Omit<EmployeeTaxDeclarationRequest, 'employeeId'>): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/self-service/tax-declarations?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitMySelfServiceDeclaration = useCallback(
+    async (orgId: string, declarationId: string): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/self-service/tax-declarations/${declarationId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listMySelfServiceTds = useCallback(
+    async (orgId: string, financialYear: string): Promise<PayrollTdsCalculationResponse[]> => {
+      const res = await request('GET', `/api/hr/self-service/tds-summary?organizationId=${orgId}&financialYear=${financialYear}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -565,6 +732,25 @@ export const useHrApi = () => {
       rejectTaxDeclaration,
       estimateEmployeeTds,
       listEmployeeTdsHistory,
+      getPayrollReportSummary,
+      getPayrollRegister,
+      getPayrollDepartmentSummary,
+      getPayrollComponentSummary,
+      getPayrollTdsReport,
+      getJoiningsExitsReport,
+      getPayrollAuditActivity,
+      getEmployeeSalaryStatement,
+      downloadPayrollExport,
+      getMySelfServiceProfile,
+      getMySelfServiceSalary,
+      listMySelfServicePayslips,
+      getMySelfServiceStatement,
+      getMySelfServiceRegimes,
+      selectMySelfServiceRegime,
+      listMySelfServiceDeclarations,
+      createMySelfServiceDeclaration,
+      submitMySelfServiceDeclaration,
+      listMySelfServiceTds,
     }),
     [
       listDepartments,
@@ -629,6 +815,25 @@ export const useHrApi = () => {
       rejectTaxDeclaration,
       estimateEmployeeTds,
       listEmployeeTdsHistory,
+      getPayrollReportSummary,
+      getPayrollRegister,
+      getPayrollDepartmentSummary,
+      getPayrollComponentSummary,
+      getPayrollTdsReport,
+      getJoiningsExitsReport,
+      getPayrollAuditActivity,
+      getEmployeeSalaryStatement,
+      downloadPayrollExport,
+      getMySelfServiceProfile,
+      getMySelfServiceSalary,
+      listMySelfServicePayslips,
+      getMySelfServiceStatement,
+      getMySelfServiceRegimes,
+      selectMySelfServiceRegime,
+      listMySelfServiceDeclarations,
+      createMySelfServiceDeclaration,
+      submitMySelfServiceDeclaration,
+      listMySelfServiceTds,
     ]
   );
 };

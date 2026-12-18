@@ -215,7 +215,7 @@ describe('TaxTdsView via Payroll', () => {
     const fetchSpy = setupFetch({ role: 'MEMBER' });
     renderPayroll();
     await screen.findByText(/Only organization OWNER and ADMIN users can view or manage employee records/i);
-    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/hr/'))).toHaveLength(0);
+    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/api/hr/') && !String(u).includes('/api/hr/self-service/'))).toHaveLength(0);
 
     vi.restoreAllMocks();
     setupFetch({ role: 'OWNER' });

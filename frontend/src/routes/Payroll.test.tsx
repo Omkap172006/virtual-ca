@@ -231,7 +231,10 @@ describe('Payroll & Employee Management UI', () => {
       expect(screen.getByRole('alert').textContent).toContain('Access restricted');
     });
 
-    const hrCalls = fetchSpy.mock.calls.filter(([input]) => String(input).includes('/api/hr/'));
+    const hrCalls = fetchSpy.mock.calls.filter(([input]) => {
+      const u = String(input);
+      return u.includes('/api/hr/') && !u.includes('/api/hr/self-service/');
+    });
     expect(hrCalls.length).toBe(0);
   });
 
