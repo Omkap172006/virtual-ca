@@ -65,7 +65,7 @@ public class EmployeeSelfService {
         this.auditLogService = auditLogService;
     }
 
-    private Employee resolveLinkedEmployee(UUID orgId, UUID userId) {
+    public Employee resolveLinkedEmployee(UUID orgId, UUID userId) {
         return employeeRepository.findByOrganizationIdAndUserId(orgId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("No employee profile is linked to your user account in this organization"));
     }

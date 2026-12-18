@@ -1264,6 +1264,65 @@ export const useHrApi = () => {
     [request]
   );
 
+  // Stage 15E: CSV Import, Corrections & Attendance Reports
+  const previewAttendanceCsv = useCallback(
+    async (orgId: string, fileName: string, csvContent: string): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/attendance/import/preview?organizationId=${orgId}`, { fileName, csvContent }),
+    [request]
+  );
+
+  const commitAttendanceCsv = useCallback(
+    async (orgId: string, fileName: string, csvContent: string): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/attendance/import/commit?organizationId=${orgId}`, { fileName, csvContent }),
+    [request]
+  );
+
+  const listAttendanceImportBatches = useCallback(
+    async (orgId: string): Promise<Record<string, unknown>[]> => {
+      const res = await request('GET', `/api/hr/attendance/import/batches?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listAttendanceImportBatchRows = useCallback(
+    async (orgId: string, batchId: string, rowStatus?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (rowStatus) q.set('rowStatus', rowStatus);
+      const res = await request('GET', `/api/hr/attendance/import/batches/${batchId}/rows?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const correctAttendanceRecord = useCallback(
+    async (orgId: string, recordId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      request('POST', `/api/hr/attendance/${recordId}/correct?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listAttendanceCorrections = useCallback(
+    async (orgId: string, startDate?: string, endDate?: string, employeeId?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (startDate) q.set('startDate', startDate);
+      if (endDate) q.set('endDate', endDate);
+      if (employeeId) q.set('employeeId', employeeId);
+      const res = await request('GET', `/api/hr/attendance/corrections?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getAttendanceReport = useCallback(
+    async (orgId: string, reportPath: 'departments' | 'absences' | 'late-early' | 'missing-punch', startDate: string, endDate: string, departmentId?: string): Promise<Record<string, unknown>[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, startDate, endDate });
+      if (departmentId) q.set('departmentId', departmentId);
+      const res = await request('GET', `/api/hr/attendance/reports/${reportPath}?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -1423,6 +1482,13 @@ export const useHrApi = () => {
       getMyAttendanceHistory,
       getMyAttendanceSummary,
       getMyAssignedShift,
+      previewAttendanceCsv,
+      commitAttendanceCsv,
+      listAttendanceImportBatches,
+      listAttendanceImportBatchRows,
+      correctAttendanceRecord,
+      listAttendanceCorrections,
+      getAttendanceReport,
     }),
     [
       listDepartments,
@@ -1582,6 +1648,13 @@ export const useHrApi = () => {
       getMyAttendanceHistory,
       getMyAttendanceSummary,
       getMyAssignedShift,
+      previewAttendanceCsv,
+      commitAttendanceCsv,
+      listAttendanceImportBatches,
+      listAttendanceImportBatchRows,
+      correctAttendanceRecord,
+      listAttendanceCorrections,
+      getAttendanceReport,
     ]
   );
 };

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useHrApi } from '../../hooks/useHrApi';
 import { DepartmentResponse, EmployeeResponse } from '../../types/hr';
+import AttendanceStage15EPanels from './AttendanceStage15EPanels';
 
 interface AttendanceManagementViewProps {
   employees: EmployeeResponse[];
@@ -42,7 +43,7 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
   const { activeOrgId } = useAuth();
   const hrApi = useHrApi();
 
-  const [subTab, setSubTab] = useState<'daily' | 'summary' | 'shifts' | 'assignments' | 'sync'>('daily');
+  const [subTab, setSubTab] = useState<'daily' | 'summary' | 'shifts' | 'assignments' | 'sync' | 'import' | 'corrections' | 'reports'>('daily');
   const [saving, setSaving] = useState(false);
 
   const [shifts, setShifts] = useState<Record<string, unknown>[]>([]);
@@ -223,7 +224,7 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
   return (
     <div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
-        {(['daily', 'summary', 'shifts', 'assignments', 'sync'] as const).map((tab) => (
+        {(['daily', 'summary', 'shifts', 'assignments', 'sync', 'import', 'corrections', 'reports'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -235,6 +236,9 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
             {tab === 'shifts' && t('attendance.tabs.shifts', 'Work Shifts')}
             {tab === 'assignments' && t('attendance.tabs.assignments', 'Shift Assignments')}
             {tab === 'sync' && t('attendance.tabs.sync', 'Leave & Holiday Sync')}
+            {tab === 'import' && t('attendance.tabs.import', 'CSV Import')}
+            {tab === 'corrections' && t('attendance.tabs.corrections', 'Corrections')}
+            {tab === 'reports' && t('attendance.tabs.reports', 'Reports & Exports')}
           </button>
         ))}
       </div>
@@ -502,6 +506,15 @@ export const AttendanceManagementView: React.FC<AttendanceManagementViewProps> =
             </div>
           )}
         </div>
+      )}
+
+      {(subTab === 'import' || subTab === 'corrections' || subTab === 'reports') && (
+        <AttendanceStage15EPanels
+          mode={subTab}
+          departments={departments}
+          onError={onError}
+          onSuccess={onSuccess}
+        />
       )}
     </div>
   );

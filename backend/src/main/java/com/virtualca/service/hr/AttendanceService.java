@@ -25,6 +25,7 @@ public class AttendanceService {
     private final LeaveApplicationRepository leaveApplicationRepository;
     private final LeaveTypeRepository leaveTypeRepository;
     private final HolidayCalendarService holidayCalendarService;
+    private final OptionalHolidayService optionalHolidayService;
     private final AttendanceCalculator calculator;
     private final AuditLogService auditLogService;
 
@@ -36,6 +37,7 @@ public class AttendanceService {
                              LeaveApplicationRepository leaveApplicationRepository,
                              LeaveTypeRepository leaveTypeRepository,
                              HolidayCalendarService holidayCalendarService,
+                             OptionalHolidayService optionalHolidayService,
                              AttendanceCalculator calculator,
                              AuditLogService auditLogService) {
         this.attendanceRepository = attendanceRepository;
@@ -46,6 +48,7 @@ public class AttendanceService {
         this.leaveApplicationRepository = leaveApplicationRepository;
         this.leaveTypeRepository = leaveTypeRepository;
         this.holidayCalendarService = holidayCalendarService;
+        this.optionalHolidayService = optionalHolidayService;
         this.calculator = calculator;
         this.auditLogService = auditLogService;
     }
@@ -251,6 +254,8 @@ public class AttendanceService {
                     .collect(Collectors.toMap(LeaveApplication::getId, a -> a));
 
             Set<LocalDate> mandatoryHolidays = holidayCalendarService.getMandatoryHolidaysForEmployee(orgId, emp, startDate, endDate);
+            Map<LocalDate, UUID> approvedOptionalHolidays = optionalHolidayService
+                    .getApprovedOptionalHolidaysForEmployee(orgId, emp.getId(), startDate, endDate);
 
             // Build date -> approved leave mapping (rechecking status)
             Map<LocalDate, LeaveApplication> leaveByDate = new HashMap<>();
@@ -270,21 +275,28 @@ public class AttendanceService {
                 }
             }
 
-            // 1. Remove stale LEAVE_SYNC records for this employee in range whose source leave is no longer APPROVED
+            // 1. Remove stale LEAVE_SYNC records for this employee in range whose source leave or optional holiday is no longer APPROVED
             List<AttendanceRecord> existingRecs = attendanceRepository
                     .findByOrganizationIdAndEmployeeIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(
                             orgId, emp.getId(), startDate, endDate);
             Map<LocalDate, AttendanceRecord> existingByDate = new HashMap<>();
             for (AttendanceRecord r : existingRecs) {
                 existingByDate.put(r.getAttendanceDate(), r);
-                if (r.getSource() == AttendanceSource.LEAVE_SYNC
-                        && r.getPayrollRunId() == null
-                        && (r.getStatus() == AttendanceStatus.PAID_LEAVE || r.getStatus() == AttendanceStatus.UNPAID_LEAVE)) {
-                    LeaveApplication ref = r.getSourceReferenceId() != null ? approvedById.get(r.getSourceReferenceId()) : null;
-                    if (ref == null || r.getAttendanceDate().isBefore(ref.getStartDate()) || r.getAttendanceDate().isAfter(ref.getEndDate())) {
-                        attendanceRepository.delete(r);
-                        existingByDate.remove(r.getAttendanceDate());
-                        result.setRemovedStaleCount(result.getRemovedStaleCount() + 1);
+                if (r.getSource() == AttendanceSource.LEAVE_SYNC && r.getPayrollRunId() == null) {
+                    if (r.getStatus() == AttendanceStatus.PAID_LEAVE || r.getStatus() == AttendanceStatus.UNPAID_LEAVE) {
+                        LeaveApplication ref = r.getSourceReferenceId() != null ? approvedById.get(r.getSourceReferenceId()) : null;
+                        if (ref == null || r.getAttendanceDate().isBefore(ref.getStartDate()) || r.getAttendanceDate().isAfter(ref.getEndDate())) {
+                            attendanceRepository.delete(r);
+                            existingByDate.remove(r.getAttendanceDate());
+                            result.setRemovedStaleCount(result.getRemovedStaleCount() + 1);
+                        }
+                    } else if (r.getStatus() == AttendanceStatus.HOLIDAY && r.getSourceReferenceId() != null) {
+                        UUID activeOptId = approvedOptionalHolidays.get(r.getAttendanceDate());
+                        if (!Objects.equals(activeOptId, r.getSourceReferenceId())) {
+                            attendanceRepository.delete(r);
+                            existingByDate.remove(r.getAttendanceDate());
+                            result.setRemovedStaleCount(result.getRemovedStaleCount() + 1);
+                        }
                     }
                 }
             }
@@ -314,6 +326,9 @@ public class AttendanceService {
                     refId = app.getId();
                 } else if (mandatoryHolidays.contains(cursor)) {
                     targetStatus = AttendanceStatus.HOLIDAY;
+                } else if (approvedOptionalHolidays.containsKey(cursor)) {
+                    targetStatus = AttendanceStatus.HOLIDAY;
+                    refId = approvedOptionalHolidays.get(cursor);
                 } else if (shift != null) {
                     List<DayOfWeek> weeklyOffs = WorkShiftService.parseWeeklyOffDays(shift.getWeeklyOffDays());
                     if (weeklyOffs.contains(cursor.getDayOfWeek())) {

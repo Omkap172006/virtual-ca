@@ -3,11 +3,10 @@ package com.virtualca.controller;
 import com.virtualca.dto.hr.AttendanceRecordResponse;
 import com.virtualca.dto.hr.AttendanceSummaryResponse;
 import com.virtualca.dto.hr.EmployeeShiftAssignmentResponse;
-import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.hr.Employee;
-import com.virtualca.repository.hr.EmployeeRepository;
 import com.virtualca.security.UserPrincipal;
 import com.virtualca.service.hr.AttendanceService;
+import com.virtualca.service.hr.EmployeeSelfService;
 import com.virtualca.service.hr.EmployeeShiftAssignmentService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -23,21 +22,20 @@ import java.util.UUID;
 @RequestMapping("/api/hr/self-service/attendance")
 public class AttendanceSelfServiceController {
 
-    private final EmployeeRepository employeeRepository;
+    private final EmployeeSelfService employeeSelfService;
     private final AttendanceService attendanceService;
     private final EmployeeShiftAssignmentService shiftAssignmentService;
 
-    public AttendanceSelfServiceController(EmployeeRepository employeeRepository,
+    public AttendanceSelfServiceController(EmployeeSelfService employeeSelfService,
                                            AttendanceService attendanceService,
                                            EmployeeShiftAssignmentService shiftAssignmentService) {
-        this.employeeRepository = employeeRepository;
+        this.employeeSelfService = employeeSelfService;
         this.attendanceService = attendanceService;
         this.shiftAssignmentService = shiftAssignmentService;
     }
 
     private Employee resolveLinkedEmployee(UUID orgId, UUID userId) {
-        return employeeRepository.findByOrganizationIdAndUserId(orgId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("No employee profile is linked to your user account in this organization"));
+        return employeeSelfService.resolveLinkedEmployee(orgId, userId);
     }
 
     @GetMapping("/history")
