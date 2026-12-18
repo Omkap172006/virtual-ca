@@ -13,6 +13,10 @@ import {
   EmployeeSalaryAssignmentResponse,
   EmployeeSensitiveDetailsResponse,
   EmployeeStatusRequest,
+  EmployeeTaxDeclarationRequest,
+  EmployeeTaxDeclarationResponse,
+  EmployeeTaxRegimeSelectionRequest,
+  EmployeeTaxRegimeSelectionResponse,
   EmploymentStatus,
   PaginatedEmployees,
   PayrollAccountingRecordResponse,
@@ -27,6 +31,10 @@ import {
   PayrollRunCreateRequest,
   PayrollRunItemResponse,
   PayrollRunResponse,
+  PayrollTaxConfigRequest,
+  PayrollTaxConfigResponse,
+  PayrollTdsCalculationResponse,
+  PayrollTdsEstimateRequest,
   SalaryComponentRequest,
   SalaryComponentResponse,
   SalaryStructureRequest,
@@ -407,6 +415,92 @@ export const useHrApi = () => {
     [request]
   );
 
+  const listTaxConfigs = useCallback(
+    async (orgId: string, financialYear?: string): Promise<PayrollTaxConfigResponse[]> => {
+      const q = new URLSearchParams({ organizationId: orgId });
+      if (financialYear) q.set('financialYear', financialYear);
+      const res = await request('GET', `/api/hr/payroll/tax-configurations?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createDraftTaxConfig = useCallback(
+    async (orgId: string, payload: PayrollTaxConfigRequest): Promise<PayrollTaxConfigResponse> =>
+      request('POST', `/api/hr/payroll/tax-configurations?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const publishTaxConfig = useCallback(
+    async (orgId: string, configId: string): Promise<PayrollTaxConfigResponse> =>
+      request('POST', `/api/hr/payroll/tax-configurations/${configId}/publish?organizationId=${orgId}`),
+    [request]
+  );
+
+  const listRegimeSelections = useCallback(
+    async (orgId: string, employeeId: string): Promise<EmployeeTaxRegimeSelectionResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/tax-regime-selections/employees/${employeeId}?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const selectEmployeeRegime = useCallback(
+    async (orgId: string, payload: EmployeeTaxRegimeSelectionRequest): Promise<EmployeeTaxRegimeSelectionResponse> =>
+      request('POST', `/api/hr/payroll/tax-regime-selections?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listTaxDeclarations = useCallback(
+    async (orgId: string, financialYear: string, employeeId?: string): Promise<EmployeeTaxDeclarationResponse[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, financialYear });
+      if (employeeId) q.set('employeeId', employeeId);
+      const res = await request('GET', `/api/hr/payroll/tax-declarations?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const createTaxDeclaration = useCallback(
+    async (orgId: string, payload: EmployeeTaxDeclarationRequest): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/payroll/tax-declarations?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const submitTaxDeclaration = useCallback(
+    async (orgId: string, declarationId: string): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/payroll/tax-declarations/${declarationId}/submit?organizationId=${orgId}`),
+    [request]
+  );
+
+  const approveTaxDeclaration = useCallback(
+    async (orgId: string, declarationId: string, approvedAmount?: number): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/payroll/tax-declarations/${declarationId}/approve?organizationId=${orgId}`,
+        approvedAmount !== undefined ? { approvedAmount } : {}),
+    [request]
+  );
+
+  const rejectTaxDeclaration = useCallback(
+    async (orgId: string, declarationId: string, reason: string): Promise<EmployeeTaxDeclarationResponse> =>
+      request('POST', `/api/hr/payroll/tax-declarations/${declarationId}/reject?organizationId=${orgId}`, { reason }),
+    [request]
+  );
+
+  const estimateEmployeeTds = useCallback(
+    async (orgId: string, payload: PayrollTdsEstimateRequest): Promise<PayrollTdsCalculationResponse> =>
+      request('POST', `/api/hr/payroll/tax-calculations/estimate?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const listEmployeeTdsHistory = useCallback(
+    async (orgId: string, employeeId: string, financialYear: string): Promise<PayrollTdsCalculationResponse[]> => {
+      const q = new URLSearchParams({ organizationId: orgId, financialYear });
+      const res = await request('GET', `/api/hr/payroll/tax-calculations/employees/${employeeId}?${q.toString()}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -459,6 +553,18 @@ export const useHrApi = () => {
       getPayrollRunPayables,
       listPayrollRunAllocations,
       getPayrollReconciliation,
+      listTaxConfigs,
+      createDraftTaxConfig,
+      publishTaxConfig,
+      listRegimeSelections,
+      selectEmployeeRegime,
+      listTaxDeclarations,
+      createTaxDeclaration,
+      submitTaxDeclaration,
+      approveTaxDeclaration,
+      rejectTaxDeclaration,
+      estimateEmployeeTds,
+      listEmployeeTdsHistory,
     }),
     [
       listDepartments,
@@ -511,6 +617,18 @@ export const useHrApi = () => {
       getPayrollRunPayables,
       listPayrollRunAllocations,
       getPayrollReconciliation,
+      listTaxConfigs,
+      createDraftTaxConfig,
+      publishTaxConfig,
+      listRegimeSelections,
+      selectEmployeeRegime,
+      listTaxDeclarations,
+      createTaxDeclaration,
+      submitTaxDeclaration,
+      approveTaxDeclaration,
+      rejectTaxDeclaration,
+      estimateEmployeeTds,
+      listEmployeeTdsHistory,
     ]
   );
 };

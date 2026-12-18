@@ -476,3 +476,141 @@ export interface PayrollReconciliationResponse {
   reconciliationDifference: number;
   employees: PayrollReconciliationEmployeeRow[];
 }
+
+export type TaxRegime = 'OLD_REGIME' | 'NEW_REGIME';
+export type TaxConfigStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
+export type TaxRuleType = 'SURCHARGE_SLAB' | 'DEDUCTION_LIMIT' | 'EXEMPTION_LIMIT';
+export type TaxDeclarationCategoryType = 'DEDUCTION' | 'EXEMPTION' | 'PREVIOUS_EMPLOYER' | 'OTHER_INCOME';
+export type TaxDeclarationStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface TaxSlabDto {
+  id?: string;
+  lowerBound: number;
+  upperBound?: number | null;
+  taxRatePercent: number;
+  displayOrder: number;
+}
+
+export interface TaxRuleDto {
+  id?: string;
+  ruleType: TaxRuleType;
+  categoryCode: string;
+  categoryName?: string | null;
+  thresholdFrom?: number | null;
+  thresholdTo?: number | null;
+  ratePercent?: number | null;
+  maxLimitAmount?: number | null;
+  requiresApproval: boolean;
+  displayOrder: number;
+}
+
+export interface PayrollTaxConfigRequest {
+  financialYear: string;
+  assessmentYear?: string;
+  regime: TaxRegime;
+  effectiveStartDate: string;
+  effectiveEndDate: string;
+  standardDeduction: number;
+  rebateEnabled: boolean;
+  rebateIncomeLimit?: number | null;
+  rebateMaxAmount?: number | null;
+  surchargeEnabled: boolean;
+  marginalReliefEnabled: boolean;
+  cessRatePercent: number;
+  roundingMode?: string;
+  roundingScale?: number;
+  sampleConfig?: boolean;
+  unsupportedRuleFlag?: boolean;
+  unsupportedRuleNote?: string;
+  slabs: TaxSlabDto[];
+  rules: TaxRuleDto[];
+}
+
+export interface PayrollTaxConfigResponse extends PayrollTaxConfigRequest {
+  id: string;
+  organizationId: string;
+  configVersion: number;
+  status: TaxConfigStatus;
+  approvedAt?: string | null;
+  archivedAt?: string | null;
+  createdAt?: string;
+}
+
+export interface EmployeeTaxRegimeSelectionRequest {
+  employeeId: string;
+  financialYear: string;
+  regime: TaxRegime;
+  notes?: string;
+}
+
+export interface EmployeeTaxRegimeSelectionResponse {
+  id: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  financialYear: string;
+  regime: TaxRegime;
+  status: 'ACTIVE' | 'SUPERSEDED';
+  selectedAt: string;
+  notes?: string | null;
+}
+
+export interface EmployeeTaxDeclarationRequest {
+  employeeId: string;
+  financialYear: string;
+  categoryCode: string;
+  categoryType: TaxDeclarationCategoryType;
+  declaredAmount: number;
+  previousEmployerTds?: number;
+  description?: string;
+}
+
+export interface EmployeeTaxDeclarationResponse {
+  id: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  financialYear: string;
+  categoryCode: string;
+  categoryType: TaxDeclarationCategoryType;
+  declaredAmount: number;
+  approvedAmount?: number | null;
+  previousEmployerTds?: number | null;
+  description?: string | null;
+  status: TaxDeclarationStatus;
+  rejectionReason?: string | null;
+  createdAt?: string;
+}
+
+export interface PayrollTdsEstimateRequest {
+  employeeId: string;
+  financialYear: string;
+  remainingPeriods?: number;
+}
+
+export interface PayrollTdsCalculationResponse {
+  id: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  financialYear: string;
+  regime: TaxRegime;
+  configVersion: number;
+  projectedAnnualGross: number;
+  projectedTaxableSalary: number;
+  eligibleDeductions: number;
+  exemptions: number;
+  taxableIncome: number;
+  taxBeforeRebate: number;
+  rebateAmount: number;
+  surchargeAmount: number;
+  marginalReliefAmount: number;
+  cessAmount: number;
+  annualEstimatedTax: number;
+  tdsAlreadyDeducted: number;
+  remainingEstimatedTax: number;
+  remainingPeriods: number;
+  suggestedMonthlyTds: number;
+  calculationStatus: PayrollItemCalculationStatus;
+  calculatedAt: string;
+}

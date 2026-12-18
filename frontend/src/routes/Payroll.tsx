@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useHrApi } from '../hooks/useHrApi';
 import SalaryManagementView from './hr/SalaryManagementView';
 import PayrollRunsView from './hr/PayrollRunsView';
+import TaxTdsView from './hr/TaxTdsView';
 import {
   DepartmentResponse,
   DesignationResponse,
@@ -14,7 +15,7 @@ import {
   EmploymentType,
 } from '../types/hr';
 
-type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns';
+type HrTab = 'employees' | 'departments' | 'designations' | 'salaryComponents' | 'salaryStructures' | 'salaryAssignments' | 'payrollRuns' | 'taxTds';
 
 const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 const EMPLOYMENT_TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -492,6 +493,13 @@ export const Payroll: React.FC = () => {
               onClick={() => setActiveTab('payrollRuns')}
             >
               {t('payroll.tabs.runs', 'Payroll Runs')}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'taxTds' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setActiveTab('taxTds')}
+            >
+              {t('tds.tabs.taxTds', 'Tax & TDS')}
             </button>
           </div>
         </div>
@@ -1012,6 +1020,9 @@ export const Payroll: React.FC = () => {
       )}
       {activeTab === 'payrollRuns' && (
         <PayrollRunsView onError={setError} onSuccess={setSuccessMsg} />
+      )}
+      {activeTab === 'taxTds' && (
+        <TaxTdsView employees={employees} onError={setError} onSuccess={setSuccessMsg} />
       )}
     </div>
   );
