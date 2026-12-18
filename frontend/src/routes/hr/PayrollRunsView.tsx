@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useHrApi } from '../../hooks/useHrApi';
 import {
+  CoaAccountOption,
+  PayrollAccountingRecordResponse,
+  PayrollEmployeePayableResponse,
+  PayrollPaymentAllocationResponse,
   PayrollPeriodResponse,
+  PayrollReconciliationResponse,
   PayrollRunItemResponse,
   PayrollRunResponse,
   PayrollRunStatus,
@@ -63,16 +68,65 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({ onError, onSuc
   const [cancelReason, setCancelReason] = useState('');
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
 
+  // Stage 13E: Accounting, Disbursements & Reconciliation
+  const [coaAccounts, setCoaAccounts] = useState<CoaAccountOption[]>([]);
+  const [accrual, setAccrual] = useState<PayrollAccountingRecordResponse | null>(null);
+  const [payables, setPayables] = useState<PayrollEmployeePayableResponse[]>([]);
+  const [allocations, setAllocations] = useState<PayrollPaymentAllocationResponse[]>([]);
+  const [reconciliation, setReconciliation] = useState<PayrollReconciliationResponse | null>(null);
+
+  const [accrualDate, setAccrualDate] = useState(new Date().toISOString().slice(0, 10));
+  const [netPayableAcctId, setNetPayableAcctId] = useState('');
+  const [empContribPayAcctId, setEmpContribPayAcctId] = useState('');
+  const [empContribExpAcctId, setEmpContribExpAcctId] = useState('');
+  const [accrualNarration, setAccrualNarration] = useState('');
+  const [showPostAccrualConfirm, setShowPostAccrualConfirm] = useState(false);
+  const [showReverseAccrualBox, setShowReverseAccrualBox] = useState(false);
+  const [reverseAccrualReason, setReverseAccrualReason] = useState('');
+
+  const [payingItem, setPayingItem] = useState<PayrollEmployeePayableResponse | null>(null);
+  const [payAccountId, setPayAccountId] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payRef, setPayRef] = useState('');
+  const [reversingAllocId, setReversingAllocId] = useState<string | null>(null);
+  const [reverseAllocReason, setReverseAllocReason] = useState('');
+
+  const loadRunFinance = useCallback(
+    async (run: PayrollRunResponse) => {
+      if (!activeOrgId || run.status !== 'FINALIZED') {
+        setAccrual(null);
+        setPayables([]);
+        setAllocations([]);
+        setReconciliation(null);
+        return;
+      }
+      const [accRes, payRes, allocRes, reconRes] = await Promise.all([
+        hrApi.getPayrollAccrualByRun(activeOrgId, run.id).catch(() => null),
+        hrApi.getPayrollRunPayables(activeOrgId, run.id).catch(() => []),
+        hrApi.listPayrollRunAllocations(activeOrgId, run.id).catch(() => []),
+        hrApi.getPayrollReconciliation(activeOrgId, run.id).catch(() => null),
+      ]);
+      setAccrual(accRes);
+      setPayables(payRes);
+      setAllocations(allocRes);
+      setReconciliation(reconRes);
+    },
+    [activeOrgId, hrApi]
+  );
+
   const loadData = useCallback(async () => {
     if (!activeOrgId) return;
     setLoading(true);
     try {
-      const [pList, rList] = await Promise.all([
+      const [pList, rList, coaList] = await Promise.all([
         hrApi.listPayrollPeriods(activeOrgId),
         hrApi.listPayrollRuns(activeOrgId),
+        hrApi.listCoaAccounts(activeOrgId).catch(() => []),
       ]);
       setPeriods(pList);
       setRuns(rList);
+      setCoaAccounts(coaList.filter((a) => a.active !== false && a.isActive !== false));
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : t('payroll.errors.loadFailed', 'Failed to load payroll data'));
     } finally {
@@ -95,11 +149,12 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({ onError, onSuc
         setSelectedRun(run);
         setRunItems(items);
         setSelectedItem(null);
+        await loadRunFinance(run);
       } catch (err: unknown) {
         onError(err instanceof Error ? err.message : t('payroll.errors.loadRunFailed', 'Failed to load payroll run details'));
       }
     },
-    [activeOrgId, hrApi, onError, t]
+    [activeOrgId, hrApi, loadRunFinance, onError, t]
   );
 
   const refreshRunAndList = useCallback(
@@ -115,10 +170,99 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({ onError, onSuc
       if (activeOrgId) {
         const items = await hrApi.listPayrollRunItems(activeOrgId, run.id);
         setRunItems(items);
+        await loadRunFinance(run);
       }
     },
-    [activeOrgId, hrApi, loadData, onSuccess]
+    [activeOrgId, hrApi, loadData, loadRunFinance, onSuccess]
   );
+
+  const handlePostAccrual = async () => {
+    if (!activeOrgId || !selectedRun || !netPayableAcctId) return;
+    setSaving(true);
+    onError(null);
+    onSuccess(null);
+    try {
+      await hrApi.postPayrollAccrual(activeOrgId, selectedRun.id, {
+        postingDate: accrualDate || undefined,
+        netSalaryPayableAccountId: netPayableAcctId,
+        employerContributionPayableAccountId: empContribPayAcctId || undefined,
+        employerContributionExpenseAccountId: empContribExpAcctId || undefined,
+        narration: accrualNarration.trim() || undefined,
+      });
+      setShowPostAccrualConfirm(false);
+      onSuccess(t('payroll.accounting.accrualPosted', 'Payroll accrual posted to General Ledger.'));
+      await loadRunFinance(selectedRun);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : t('payroll.accounting.accrualError', 'Failed to post payroll accrual'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReverseAccrual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId || !selectedRun) return;
+    setSaving(true);
+    onError(null);
+    onSuccess(null);
+    try {
+      await hrApi.reversePayrollAccrual(activeOrgId, selectedRun.id, { reason: reverseAccrualReason });
+      setShowReverseAccrualBox(false);
+      setReverseAccrualReason('');
+      onSuccess(t('payroll.accounting.accrualReversed', 'Payroll accrual reversed.'));
+      await loadRunFinance(selectedRun);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : t('payroll.accounting.reverseAccrualError', 'Failed to reverse payroll accrual'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDisburse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId || !selectedRun || !payingItem || !payAccountId) return;
+    setSaving(true);
+    onError(null);
+    onSuccess(null);
+    try {
+      await hrApi.disbursePayrollSalary(activeOrgId, {
+        payrollRunId: selectedRun.id,
+        payrollRunItemId: payingItem.payrollRunItemId,
+        paymentAccountId: payAccountId,
+        paymentAmount: Number(payAmount),
+        paymentDate: payDate,
+        paymentReference: payRef.trim() || undefined,
+      });
+      setPayingItem(null);
+      setPayAmount('');
+      setPayRef('');
+      onSuccess(t('payroll.disbursements.posted', 'Salary payment voucher posted.'));
+      await loadRunFinance(selectedRun);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : t('payroll.disbursements.error', 'Failed to post salary payment'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReverseAllocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrgId || !selectedRun || !reversingAllocId) return;
+    setSaving(true);
+    onError(null);
+    onSuccess(null);
+    try {
+      await hrApi.reversePayrollDisbursement(activeOrgId, reversingAllocId, { reason: reverseAllocReason });
+      setReversingAllocId(null);
+      setReverseAllocReason('');
+      onSuccess(t('payroll.disbursements.reversed', 'Salary payment reversed and payable restored.'));
+      await loadRunFinance(selectedRun);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : t('payroll.disbursements.reverseError', 'Failed to reverse salary payment'));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleCreatePeriod = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -681,6 +825,292 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({ onError, onSuc
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* Stage 13E: Accounting Accrual, Disbursements & Reconciliation (FINALIZED runs) */}
+          {selectedRun.status === 'FINALIZED' && (
+            <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '16px', borderTop: '2px solid #e2e8f0', paddingTop: '16px' }}>
+              {/* Accounting Accrual */}
+              <div style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '6px' }}>
+                <h3 style={{ marginTop: 0 }}>{t('payroll.accounting.title', 'Accounting Accrual')}</h3>
+                {!accrual ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                      <div>
+                        <label htmlFor="accrual-date">{t('payroll.accounting.postingDate', 'Posting Date')}</label>
+                        <input id="accrual-date" type="date" value={accrualDate} onChange={(e) => setAccrualDate(e.target.value)} required />
+                      </div>
+                      <div>
+                        <label htmlFor="net-payable-acct">{t('payroll.accounting.netPayableAccount', 'Net Salary Payable Account')}</label>
+                        <select id="net-payable-acct" value={netPayableAcctId} onChange={(e) => setNetPayableAcctId(e.target.value)}>
+                          <option value="">{t('select', 'Select...')}</option>
+                          {coaAccounts.filter((a) => a.accountType === 'LIABILITY').map((a) => (
+                            <option key={a.id} value={a.id}>{a.accountCode} - {a.accountName}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="emp-contrib-pay-acct">{t('payroll.accounting.empContribPayableAccount', 'Employer Contrib. Payable (Optional)')}</label>
+                        <select id="emp-contrib-pay-acct" value={empContribPayAcctId} onChange={(e) => setEmpContribPayAcctId(e.target.value)}>
+                          <option value="">{t('none', 'None')}</option>
+                          {coaAccounts.filter((a) => a.accountType === 'LIABILITY').map((a) => (
+                            <option key={a.id} value={a.id}>{a.accountCode} - {a.accountName}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="emp-contrib-exp-acct">{t('payroll.accounting.empContribExpenseAccount', 'Employer Contrib. Expense (Optional)')}</label>
+                        <select id="emp-contrib-exp-acct" value={empContribExpAcctId} onChange={(e) => setEmpContribExpAcctId(e.target.value)}>
+                          <option value="">{t('none', 'None')}</option>
+                          {coaAccounts.filter((a) => a.accountType === 'EXPENSE').map((a) => (
+                            <option key={a.id} value={a.id}>{a.accountCode} - {a.accountName}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="accrual-narration">{t('payroll.accounting.narration', 'Narration')}</label>
+                        <input id="accrual-narration" type="text" value={accrualNarration} onChange={(e) => setAccrualNarration(e.target.value)} />
+                      </div>
+                    </div>
+                    {!showPostAccrualConfirm ? (
+                      <div>
+                        <button type="button" className="btn-primary" disabled={saving || !netPayableAcctId} onClick={() => setShowPostAccrualConfirm(true)}>
+                          {t('payroll.accounting.postAccrual', 'Post Accrual to GL')}
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ padding: '10px', backgroundColor: '#fff7ed', border: '1px solid #FF6600', borderRadius: '6px' }}>
+                        <p style={{ margin: '0 0 8px' }}>{t('payroll.accounting.confirmPost', 'Post payroll accrual journal entry to General Ledger?')}</p>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button type="button" className="btn-primary btn-sm" disabled={saving} onClick={handlePostAccrual}>
+                            {t('payroll.accounting.confirmPostBtn', 'Confirm Post Accrual')}
+                          </button>
+                          <button type="button" className="btn-secondary btn-sm" onClick={() => setShowPostAccrualConfirm(false)}>
+                            {t('cancel', 'Cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div>
+                        <strong>{t('payroll.accounting.journalEntry', 'Journal Entry')}:</strong> {accrual.journalEntryNumber || accrual.journalEntryId} ·{' '}
+                        <strong>{t('payroll.accounting.postingDate', 'Posting Date')}:</strong> {accrual.postingDate} ·{' '}
+                        <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: accrual.postingStatus === 'POSTED' ? '#dcfce7' : '#fee2e2', color: accrual.postingStatus === 'POSTED' ? '#166534' : '#991b1b' }}>
+                          {accrual.postingStatus}
+                        </span>
+                      </div>
+                      {accrual.postingStatus === 'POSTED' && (
+                        <button type="button" className="btn-secondary btn-sm" disabled={saving} onClick={() => setShowReverseAccrualBox(true)}>
+                          {t('payroll.accounting.reverseAccrual', 'Reverse Accrual')}
+                        </button>
+                      )}
+                    </div>
+                    {accrual.reversalReason && (
+                      <div className="message error" style={{ marginTop: '8px' }}>
+                        <strong>{t('payroll.accounting.reversalReason', 'Reversal Reason')}:</strong> {accrual.reversalReason}
+                      </div>
+                    )}
+                    {showReverseAccrualBox && (
+                      <form onSubmit={handleReverseAccrual} style={{ marginTop: '10px', padding: '10px', backgroundColor: '#fef2f2', borderRadius: '6px' }}>
+                        <label htmlFor="reverse-accrual-reason">{t('payroll.accounting.reverseAccrualPrompt', 'Reason for reversing accrual')}</label>
+                        <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                          <input id="reverse-accrual-reason" type="text" value={reverseAccrualReason} onChange={(e) => setReverseAccrualReason(e.target.value)} required style={{ flex: 1 }} />
+                          <button type="submit" className="btn-primary btn-sm" disabled={saving}>
+                            {t('payroll.accounting.confirmReverseAccrual', 'Confirm Reverse Accrual')}
+                          </button>
+                          <button type="button" className="btn-secondary btn-sm" onClick={() => setShowReverseAccrualBox(false)}>
+                            {t('cancel', 'Cancel')}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Disbursements */}
+              {accrual && accrual.postingStatus === 'POSTED' && (
+                <div style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '6px' }}>
+                  <h3 style={{ marginTop: 0 }}>{t('payroll.disbursements.title', 'Salary Disbursements')}</h3>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>{t('hr.fields.employeeCode', 'Code')}</th>
+                        <th>{t('hr.fields.name', 'Employee')}</th>
+                        <th>{t('payroll.runs.netPayable', 'Net Payable')}</th>
+                        <th>{t('payroll.disbursements.paid', 'Paid')}</th>
+                        <th>{t('payroll.disbursements.reversed', 'Reversed')}</th>
+                        <th>{t('payroll.disbursements.outstanding', 'Outstanding')}</th>
+                        <th>{t('actions', 'Actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {payables.map((p) => (
+                        <tr key={p.payrollRunItemId}>
+                          <td>{p.employeeCode}</td>
+                          <td>{p.employeeName}</td>
+                          <td>{formatInr(p.netPayable)}</td>
+                          <td>{formatInr(p.paidAmount)}</td>
+                          <td>{formatInr(p.reversedAmount)}</td>
+                          <td><strong>{formatInr(p.outstandingPayable)}</strong></td>
+                          <td>
+                            {!p.fullyPaid ? (
+                              <button
+                                type="button"
+                                className="btn-primary btn-sm"
+                                disabled={saving}
+                                onClick={() => {
+                                  setPayingItem(p);
+                                  setPayAmount(String(p.outstandingPayable));
+                                }}
+                              >
+                                {t('payroll.disbursements.pay', 'Pay Salary')}
+                              </button>
+                            ) : (
+                              <span style={{ color: '#166534', fontWeight: 600 }}>{t('payroll.disbursements.fullyPaid', 'Paid')}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {payingItem && (
+                    <form onSubmit={handleDisburse} style={{ marginTop: '12px', padding: '12px', backgroundColor: '#fff7ed', border: '1px solid #FF6600', borderRadius: '6px' }}>
+                      <h4 style={{ margin: '0 0 8px' }}>
+                        {t('payroll.disbursements.payFor', 'Pay Salary')}: {payingItem.employeeCode} – {payingItem.employeeName}
+                      </h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '8px', alignItems: 'end' }}>
+                        <div>
+                          <label htmlFor="pay-acct">{t('payroll.disbursements.bankCashAccount', 'Bank / Cash Account')}</label>
+                          <select id="pay-acct" value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)} required>
+                            <option value="">{t('select', 'Select...')}</option>
+                            {coaAccounts.filter((a) => a.accountType === 'ASSET').map((a) => (
+                              <option key={a.id} value={a.id}>{a.accountCode} - {a.accountName}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="pay-amt">{t('payroll.disbursements.amount', 'Payment Amount')}</label>
+                          <input id="pay-amt" type="number" step="0.01" min="0.01" max={payingItem.outstandingPayable} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="pay-date">{t('payroll.disbursements.date', 'Payment Date')}</label>
+                          <input id="pay-date" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} required />
+                        </div>
+                        <div>
+                          <label htmlFor="pay-ref">{t('payroll.disbursements.reference', 'Reference')}</label>
+                          <input id="pay-ref" type="text" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UTR / Cheque #" />
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button type="submit" className="btn-primary btn-sm" disabled={saving}>
+                            {t('payroll.disbursements.postPayment', 'Post Payment')}
+                          </button>
+                          <button type="button" className="btn-secondary btn-sm" onClick={() => setPayingItem(null)}>
+                            {t('cancel', 'Cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Payment History */}
+                  {allocations.length > 0 && (
+                    <div style={{ marginTop: '14px' }}>
+                      <h4>{t('payroll.disbursements.history', 'Payment History')}</h4>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>{t('payroll.disbursements.date', 'Date')}</th>
+                            <th>{t('hr.fields.name', 'Employee')}</th>
+                            <th>{t('payroll.disbursements.voucher', 'Voucher')}</th>
+                            <th>{t('payroll.disbursements.amount', 'Amount')}</th>
+                            <th>{t('payroll.disbursements.reference', 'Reference')}</th>
+                            <th>{t('status', 'Status')}</th>
+                            <th>{t('actions', 'Actions')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {allocations.map((a) => (
+                            <tr key={a.id} style={a.status === 'REVERSED' ? { backgroundColor: '#fef2f2' } : undefined}>
+                              <td>{a.paymentDate}</td>
+                              <td>{a.employeeCode} · {a.employeeName}</td>
+                              <td>{a.paymentVoucherNumber || a.paymentVoucherId}</td>
+                              <td>{formatInr(a.paymentAmount)}</td>
+                              <td>{a.paymentReference || '—'}</td>
+                              <td>
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: a.status === 'POSTED' ? '#dcfce7' : '#fee2e2', color: a.status === 'POSTED' ? '#166534' : '#991b1b' }}>
+                                  {a.status}
+                                </span>
+                              </td>
+                              <td>
+                                {a.status === 'POSTED' ? (
+                                  <button type="button" className="btn-secondary btn-sm" disabled={saving} onClick={() => setReversingAllocId(a.id)}>
+                                    {t('payroll.disbursements.reverse', 'Reverse Payment')}
+                                  </button>
+                                ) : (
+                                  <span style={{ color: '#991b1b', fontSize: '0.82rem' }}>{a.reversalReason}</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {reversingAllocId && (
+                        <form onSubmit={handleReverseAllocation} style={{ marginTop: '8px', padding: '10px', backgroundColor: '#fef2f2', borderRadius: '6px' }}>
+                          <label htmlFor="reverse-alloc-reason">{t('payroll.disbursements.reversePrompt', 'Reason for reversing payment')}</label>
+                          <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                            <input id="reverse-alloc-reason" type="text" value={reverseAllocReason} onChange={(e) => setReverseAllocReason(e.target.value)} required style={{ flex: 1 }} />
+                            <button type="submit" className="btn-primary btn-sm" disabled={saving}>
+                              {t('payroll.disbursements.confirmReverse', 'Confirm Reverse Payment')}
+                            </button>
+                            <button type="button" className="btn-secondary btn-sm" onClick={() => setReversingAllocId(null)}>
+                              {t('cancel', 'Cancel')}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Payroll-to-GL Reconciliation */}
+              {reconciliation && (
+                <div style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '6px' }}>
+                  <h3 style={{ marginTop: 0 }}>{t('payroll.reconciliation.title', 'Payroll-to-GL Reconciliation')}</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+                    <div style={{ padding: '8px', backgroundColor: '#ffffff', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{t('payroll.reconciliation.finalizedTotal', 'Finalized Payroll')}</div>
+                      <div style={{ fontWeight: 700 }}>{formatInr(reconciliation.finalizedPayrollTotal)}</div>
+                    </div>
+                    <div style={{ padding: '8px', backgroundColor: '#ffffff', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{t('payroll.reconciliation.accruedNet', 'Accrued Net Payable')}</div>
+                      <div style={{ fontWeight: 700 }}>{formatInr(reconciliation.accruedNetSalaryPayable)}</div>
+                    </div>
+                    <div style={{ padding: '8px', backgroundColor: '#ffffff', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{t('payroll.reconciliation.effectivePaid', 'Effective Payments')}</div>
+                      <div style={{ fontWeight: 700 }}>{formatInr(reconciliation.totalPayments)}</div>
+                    </div>
+                    <div style={{ padding: '8px', backgroundColor: '#ffffff', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{t('payroll.reconciliation.reversedPayments', 'Reversed Payments')}</div>
+                      <div style={{ fontWeight: 700 }}>{formatInr(reconciliation.reversedPayments)}</div>
+                    </div>
+                    <div style={{ padding: '8px', backgroundColor: '#fff7ed', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#9a3412' }}>{t('payroll.reconciliation.outstanding', 'Outstanding Payable')}</div>
+                      <div style={{ fontWeight: 700, color: '#9a3412' }}>{formatInr(reconciliation.outstandingSalaryPayable)}</div>
+                    </div>
+                    <div style={{ padding: '8px', backgroundColor: '#ffffff', borderRadius: '6px' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{t('payroll.reconciliation.difference', 'Reconciliation Diff')}</div>
+                      <div style={{ fontWeight: 700 }}>{formatInr(reconciliation.reconciliationDifference)}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

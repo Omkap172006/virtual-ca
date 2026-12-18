@@ -213,6 +213,103 @@ describe('PayrollRunsView via Payroll', () => {
         runs = [can];
         return new Response(JSON.stringify(can), { status: 200 });
       }
+      if (url.includes('/api/accounting/accounts') && method === 'GET') {
+        return new Response(JSON.stringify([
+          { id: 'coa-liab', accountCode: '2100', accountName: 'Salaries Payable', accountType: 'LIABILITY', active: true },
+          { id: 'coa-bank', accountCode: '1010', accountName: 'HDFC Bank', accountType: 'ASSET', active: true },
+        ]), { status: 200 });
+      }
+      if (url.includes('/api/hr/payroll/accounting/runs/pr1/accrual') && method === 'POST') {
+        if (options?.failCalculate) {
+          return new Response(JSON.stringify({ message: 'Missing GL account mapping on salary component BASIC' }), { status: 400 });
+        }
+        return new Response(JSON.stringify({
+          id: 'acc1',
+          organizationId: orgId,
+          payrollRunId: 'pr1',
+          journalEntryId: 'je1',
+          journalEntryNumber: 'JE-2026-0009',
+          postingDate: '2026-04-30',
+          postingStatus: 'POSTED',
+          netSalaryPayableAccountId: 'coa-liab',
+          totalSalaryExpense: 70000,
+          totalEmployerContribExpense: 0,
+          totalNetSalaryPayable: 69800,
+          totalEmployeeDeductionLiability: 200,
+          totalEmployerContribPayable: 0,
+          totalDebit: 70000,
+          totalCredit: 70000,
+          postedAt: '2026-04-30T10:00:00Z',
+        }), { status: 201 });
+      }
+      if (url.includes('/api/hr/payroll/accounting/runs/pr1') && method === 'GET') {
+        return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+      }
+      if (url.includes('/api/hr/payroll/disbursements/runs/pr1/payables') && method === 'GET') {
+        return new Response(JSON.stringify([
+          {
+            payrollRunId: 'pr1',
+            payrollRunItemId: 'pri1',
+            employeeId: 'e1',
+            employeeCode: 'EMP-001',
+            employeeName: 'Aarav Kulkarni',
+            netPayable: 69800,
+            paidAmount: 30000,
+            reversedAmount: 0,
+            outstandingPayable: 39800,
+            fullyPaid: false,
+          },
+        ]), { status: 200 });
+      }
+      if (url.endsWith(`/api/hr/payroll/disbursements?organizationId=${orgId}`) && method === 'POST') {
+        return new Response(JSON.stringify({
+          id: 'alloc1',
+          organizationId: orgId,
+          payrollRunId: 'pr1',
+          payrollRunItemId: 'pri1',
+          employeeId: 'e1',
+          employeeCode: 'EMP-001',
+          employeeName: 'Aarav Kulkarni',
+          payrollAccountingRecordId: 'acc1',
+          paymentVoucherId: 'v1',
+          paymentVoucherNumber: 'PAY-2026-0001',
+          paymentAccountId: 'coa-bank',
+          paymentAmount: 30000,
+          paymentDate: '2026-05-01',
+          status: 'POSTED',
+        }), { status: 201 });
+      }
+      if (url.includes('/api/hr/payroll/disbursements/alloc1/reverse') && method === 'POST') {
+        return new Response(JSON.stringify({
+          id: 'alloc1',
+          status: 'REVERSED',
+          reversalReason: 'Cheque bounced',
+        }), { status: 200 });
+      }
+      if (url.includes('/api/hr/payroll/disbursements/runs/pr1') && method === 'GET') {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes('/api/hr/payroll/reports/runs/pr1/reconciliation') && method === 'GET') {
+        return new Response(JSON.stringify({
+          payrollRunId: 'pr1',
+          periodName: 'April 2026',
+          runNumber: 1,
+          runStatus: 'FINALIZED',
+          accrualStatus: 'POSTED',
+          journalEntryNumber: 'JE-2026-0009',
+          finalizedPayrollTotal: 69800,
+          accruedSalaryExpense: 70000,
+          accruedEmployerContribExpense: 0,
+          accruedNetSalaryPayable: 69800,
+          accruedEmployeeDeductionLiability: 200,
+          accruedEmployerContribPayable: 0,
+          totalPayments: 30000,
+          reversedPayments: 0,
+          outstandingSalaryPayable: 39800,
+          reconciliationDifference: 0,
+          employees: [],
+        }), { status: 200 });
+      }
       if (url.includes('/api/hr/payroll/runs/pr1') && method === 'GET') {
         return new Response(JSON.stringify(runs[0]), { status: 200 });
       }
@@ -343,5 +440,48 @@ describe('PayrollRunsView via Payroll', () => {
     await waitFor(() => {
       expect(screen.getByText('पेरोल रन')).toBeInTheDocument();
     });
+  });
+
+  it('posts GL accrual with confirmation, displays reconciliation, and handles accrual API errors', async () => {
+    setupFetch({
+      initialRuns: [makeRun({ status: 'FINALIZED', employeeCount: 1, failedCount: 0, totalEarnings: 70000, totalDeductions: 200, totalNetPayable: 69800 })],
+      initialItems: [calculatedItems[0]],
+    });
+    renderPayroll();
+
+    await screen.findByText('Payroll Runs');
+    fireEvent.click(screen.getByText('Payroll Runs'));
+    await screen.findByRole('button', { name: 'Open' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+
+    await screen.findByText('Accounting Accrual');
+    await screen.findByText('Payroll-to-GL Reconciliation');
+
+    // Select Net Salary Payable Account and post with confirmation
+    fireEvent.change(screen.getByLabelText(/Net Salary Payable Account/i), { target: { value: 'coa-liab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post Accrual to GL' }));
+    await screen.findByText(/Post payroll accrual journal entry to General Ledger/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Post Accrual' }));
+    await screen.findByText('Payroll accrual posted to General Ledger.');
+  });
+
+  it('displays accrual validation error when backend rejects accrual posting', async () => {
+    setupFetch({
+      initialRuns: [makeRun({ status: 'FINALIZED', employeeCount: 1, failedCount: 0, totalEarnings: 70000, totalDeductions: 200, totalNetPayable: 69800 })],
+      initialItems: [calculatedItems[0]],
+      failCalculate: true,
+    });
+    renderPayroll();
+
+    await screen.findByText('Payroll Runs');
+    fireEvent.click(screen.getByText('Payroll Runs'));
+    await screen.findByRole('button', { name: 'Open' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+
+    await screen.findByText('Accounting Accrual');
+    fireEvent.change(screen.getByLabelText(/Net Salary Payable Account/i), { target: { value: 'coa-liab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post Accrual to GL' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Post Accrual' }));
+    await screen.findByText('Missing GL account mapping on salary component BASIC');
   });
 });

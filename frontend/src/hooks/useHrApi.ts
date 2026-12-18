@@ -15,9 +15,15 @@ import {
   EmployeeStatusRequest,
   EmploymentStatus,
   PaginatedEmployees,
+  PayrollAccountingRecordResponse,
+  PayrollAccrualPostRequest,
+  PayrollDisbursementRequest,
+  PayrollEmployeePayableResponse,
+  PayrollPaymentAllocationResponse,
   PayrollPeriodRequest,
   PayrollPeriodResponse,
   PayrollReasonRequest,
+  PayrollReconciliationResponse,
   PayrollRunCreateRequest,
   PayrollRunItemResponse,
   PayrollRunResponse,
@@ -349,6 +355,58 @@ export const useHrApi = () => {
     [request]
   );
 
+  const postPayrollAccrual = useCallback(
+    async (orgId: string, runId: string, payload: PayrollAccrualPostRequest): Promise<PayrollAccountingRecordResponse> =>
+      request('POST', `/api/hr/payroll/accounting/runs/${runId}/accrual?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const getPayrollAccrualByRun = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollAccountingRecordResponse> =>
+      request('GET', `/api/hr/payroll/accounting/runs/${runId}?organizationId=${orgId}`),
+    [request]
+  );
+
+  const reversePayrollAccrual = useCallback(
+    async (orgId: string, runId: string, payload: PayrollReasonRequest): Promise<PayrollAccountingRecordResponse> =>
+      request('POST', `/api/hr/payroll/accounting/runs/${runId}/reverse?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const disbursePayrollSalary = useCallback(
+    async (orgId: string, payload: PayrollDisbursementRequest): Promise<PayrollPaymentAllocationResponse> =>
+      request('POST', `/api/hr/payroll/disbursements?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const reversePayrollDisbursement = useCallback(
+    async (orgId: string, allocationId: string, payload: PayrollReasonRequest): Promise<PayrollPaymentAllocationResponse> =>
+      request('POST', `/api/hr/payroll/disbursements/${allocationId}/reverse?organizationId=${orgId}`, payload),
+    [request]
+  );
+
+  const getPayrollRunPayables = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollEmployeePayableResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/disbursements/runs/${runId}/payables?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const listPayrollRunAllocations = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollPaymentAllocationResponse[]> => {
+      const res = await request('GET', `/api/hr/payroll/disbursements/runs/${runId}?organizationId=${orgId}`);
+      return Array.isArray(res) ? res : [];
+    },
+    [request]
+  );
+
+  const getPayrollReconciliation = useCallback(
+    async (orgId: string, runId: string): Promise<PayrollReconciliationResponse> =>
+      request('GET', `/api/hr/payroll/reports/runs/${runId}/reconciliation?organizationId=${orgId}`),
+    [request]
+  );
+
   return useMemo(
     () => ({
       listDepartments,
@@ -393,6 +451,14 @@ export const useHrApi = () => {
       rejectPayrollRun,
       finalizePayrollRun,
       cancelPayrollRun,
+      postPayrollAccrual,
+      getPayrollAccrualByRun,
+      reversePayrollAccrual,
+      disbursePayrollSalary,
+      reversePayrollDisbursement,
+      getPayrollRunPayables,
+      listPayrollRunAllocations,
+      getPayrollReconciliation,
     }),
     [
       listDepartments,
@@ -437,6 +503,14 @@ export const useHrApi = () => {
       rejectPayrollRun,
       finalizePayrollRun,
       cancelPayrollRun,
+      postPayrollAccrual,
+      getPayrollAccrualByRun,
+      reversePayrollAccrual,
+      disbursePayrollSalary,
+      reversePayrollDisbursement,
+      getPayrollRunPayables,
+      listPayrollRunAllocations,
+      getPayrollReconciliation,
     ]
   );
 };

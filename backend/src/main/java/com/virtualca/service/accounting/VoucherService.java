@@ -3,7 +3,9 @@ package com.virtualca.service.accounting;
 import com.virtualca.dto.accounting.*;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
+import com.virtualca.model.hr.PayrollPaymentStatus;
 import com.virtualca.repository.accounting.*;
+import com.virtualca.repository.hr.PayrollPaymentAllocationRepository;
 import com.virtualca.service.AuditLogService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,9 @@ public class VoucherService {
 
     @Autowired(required = false)
     private BankAdjustmentRepository bankAdjustmentRepository;
+
+    @Autowired(required = false)
+    private PayrollPaymentAllocationRepository payrollPaymentAllocationRepository;
 
     public VoucherService(AccountingVoucherRepository voucherRepository,
                           ChartOfAccountRepository accountRepository,
@@ -489,6 +494,20 @@ public class VoucherService {
                 adj.setReversedAt(OffsetDateTime.now());
                 adj.setReversalReason(reason != null && !reason.isBlank() ? reason.trim() : "Voucher reversed");
                 bankAdjustmentRepository.save(adj);
+            });
+        }
+        if (payrollPaymentAllocationRepository != null) {
+            payrollPaymentAllocationRepository.findByOrganizationIdAndPaymentVoucherIdAndStatusForUpdate(
+                    organizationId, original.getId(), PayrollPaymentStatus.POSTED).ifPresent(alloc -> {
+                alloc.setStatus(PayrollPaymentStatus.REVERSED);
+                alloc.setReversalVoucherId(savedReversal.getId());
+                if (revJeResp != null) {
+                    alloc.setReversalJournalEntryId(revJeResp.getId());
+                }
+                alloc.setReversedBy(actorUserId);
+                alloc.setReversedAt(OffsetDateTime.now());
+                alloc.setReversalReason(reason != null && !reason.isBlank() ? reason.trim() : "Payment voucher reversed");
+                payrollPaymentAllocationRepository.save(alloc);
             });
         }
 

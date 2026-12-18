@@ -3,6 +3,8 @@ package com.virtualca.service.accounting;
 import com.virtualca.dto.accounting.*;
 import com.virtualca.exception.ResourceNotFoundException;
 import com.virtualca.model.accounting.*;
+import com.virtualca.model.hr.PayrollAccountingStatus;
+import com.virtualca.repository.hr.PayrollAccountingRecordRepository;
 import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
 import com.virtualca.repository.accounting.FixedAssetDepreciationScheduleRepository;
@@ -44,6 +46,9 @@ public class DoubleEntryAccountingEngine {
 
     @Autowired(required = false)
     private FixedAssetDisposalRepository fixedAssetDisposalRepository;
+
+    @Autowired(required = false)
+    private PayrollAccountingRecordRepository payrollAccountingRecordRepository;
 
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
@@ -354,6 +359,12 @@ public class DoubleEntryAccountingEngine {
                         organizationId, original.getId(), DisposalStatus.POSTED)) {
             throw new IllegalStateException(
                     "Cannot reverse disposal journal entry directly; use the fixed asset disposal reversal workflow");
+        }
+        if (payrollAccountingRecordRepository != null
+                && payrollAccountingRecordRepository.existsByOrganizationIdAndJournalEntryIdAndPostingStatus(
+                        organizationId, original.getId(), PayrollAccountingStatus.POSTED)) {
+            throw new IllegalStateException(
+                    "Cannot reverse payroll accrual journal entry directly; use the payroll accrual reversal workflow");
         }
 
         LocalDate reversalDate = LocalDate.now();

@@ -355,3 +355,124 @@ export interface PayrollRunResponse {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type PayrollAccountingStatus = 'POSTED' | 'REVERSED';
+export type PayrollPaymentStatus = 'POSTED' | 'REVERSED';
+
+export interface PayrollAccrualPostRequest {
+  postingDate?: string;
+  netSalaryPayableAccountId: string;
+  employerContributionExpenseAccountId?: string;
+  employerContributionPayableAccountId?: string;
+  narration?: string;
+}
+
+export interface PayrollAccountingRecordResponse {
+  id: string;
+  organizationId: string;
+  payrollRunId: string;
+  periodName?: string | null;
+  runNumber: number;
+  journalEntryId: string;
+  journalEntryNumber?: string | null;
+  accountingPeriodId?: string | null;
+  postingDate: string;
+  postingStatus: PayrollAccountingStatus;
+  netSalaryPayableAccountId: string;
+  netSalaryPayableAccountCode?: string | null;
+  netSalaryPayableAccountName?: string | null;
+  employerContribExpenseAccountId?: string | null;
+  employerContribPayableAccountId?: string | null;
+  totalSalaryExpense: number;
+  totalEmployerContribExpense: number;
+  totalNetSalaryPayable: number;
+  totalEmployeeDeductionLiability: number;
+  totalEmployerContribPayable: number;
+  totalDebit: number;
+  totalCredit: number;
+  postedBy?: string | null;
+  postedAt: string;
+  reversalJournalEntryId?: string | null;
+  reversedBy?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+}
+
+export interface PayrollDisbursementRequest {
+  payrollRunId: string;
+  payrollRunItemId: string;
+  paymentAccountId: string;
+  paymentAmount: number;
+  paymentDate: string;
+  paymentReference?: string;
+  narration?: string;
+}
+
+export interface PayrollPaymentAllocationResponse {
+  id: string;
+  organizationId: string;
+  payrollRunId: string;
+  payrollRunItemId: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+  payrollAccountingRecordId: string;
+  paymentVoucherId: string;
+  paymentVoucherNumber?: string | null;
+  paymentAccountId: string;
+  paymentAccountCode?: string | null;
+  paymentAccountName?: string | null;
+  paymentAmount: number;
+  paymentDate: string;
+  paymentReference?: string | null;
+  status: PayrollPaymentStatus;
+  reversalVoucherId?: string | null;
+  reversalJournalEntryId?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+}
+
+export interface PayrollEmployeePayableResponse {
+  payrollRunId: string;
+  payrollRunItemId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  netPayable: number;
+  paidAmount: number;
+  reversedAmount: number;
+  outstandingPayable: number;
+  fullyPaid: boolean;
+}
+
+export interface PayrollReconciliationEmployeeRow {
+  payrollRunItemId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  netPayable: number;
+  effectivePaid: number;
+  reversedPayments: number;
+  outstandingPayable: number;
+}
+
+export interface PayrollReconciliationResponse {
+  payrollRunId: string;
+  periodName?: string | null;
+  runNumber: number;
+  runStatus: PayrollRunStatus;
+  accrualStatus?: PayrollAccountingStatus | null;
+  journalEntryId?: string | null;
+  journalEntryNumber?: string | null;
+  finalizedPayrollTotal: number;
+  accruedSalaryExpense: number;
+  accruedEmployerContribExpense: number;
+  accruedNetSalaryPayable: number;
+  accruedEmployeeDeductionLiability: number;
+  accruedEmployerContribPayable: number;
+  totalPayments: number;
+  reversedPayments: number;
+  outstandingSalaryPayable: number;
+  reconciliationDifference: number;
+  employees: PayrollReconciliationEmployeeRow[];
+}
