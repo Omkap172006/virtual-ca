@@ -9,6 +9,7 @@ import com.virtualca.repository.hr.ExpenseAccountingRecordRepository;
 import com.virtualca.repository.hr.PayrollAccountingRecordRepository;
 import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
+import com.virtualca.repository.accounting.CostCentreRepository;
 import com.virtualca.repository.accounting.FinancialYearClosingRepository;
 import com.virtualca.repository.accounting.FixedAssetDepreciationScheduleRepository;
 import com.virtualca.repository.accounting.FixedAssetDisposalRepository;
@@ -59,6 +60,9 @@ public class DoubleEntryAccountingEngine {
     @Autowired(required = false)
     private FinancialYearClosingRepository fyClosingRepository;
 
+    @Autowired(required = false)
+    private CostCentreRepository costCentreRepository;
+
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
                                        ChartOfAccountRepository accountRepository,
@@ -106,6 +110,8 @@ public class DoubleEntryAccountingEngine {
         int creditCount = 0;
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, request.getLines());
+        validateAndLoadActiveCostCentresForShare(organizationId,
+                request.getLines().stream().map(JournalEntryLineRequest::getCostCentreId).collect(Collectors.toList()));
 
         int lineNum = 1;
         for (JournalEntryLineRequest lineReq : request.getLines()) {
@@ -130,6 +136,7 @@ public class DoubleEntryAccountingEngine {
 
             JournalEntryLine line = new JournalEntryLine();
             line.setAccountId(lineReq.getAccountId());
+            line.setCostCentreId(lineReq.getCostCentreId());
             line.setLineNumber(lineNum++);
             line.setDebitAmount(debit);
             line.setCreditAmount(credit);
@@ -291,6 +298,9 @@ public class DoubleEntryAccountingEngine {
             }
         }
 
+        validateAndLoadActiveCostCentresForShare(organizationId,
+                lines.stream().map(JournalEntryLine::getCostCentreId).collect(Collectors.toList()));
+
         // Link financial year and period if not already set
         if (entry.getFinancialPeriodId() == null) {
             entry.setFinancialPeriodId(periodService.findPeriodIdForDate(organizationId, entry.getEntryDate()).orElse(null));
@@ -348,6 +358,8 @@ public class DoubleEntryAccountingEngine {
         int creditCount = 0;
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, request.getLines());
+        validateAndLoadActiveCostCentresForShare(organizationId,
+                request.getLines().stream().map(JournalEntryLineRequest::getCostCentreId).collect(Collectors.toList()));
 
         int lineNum = 1;
         for (JournalEntryLineRequest lineReq : request.getLines()) {
@@ -372,6 +384,7 @@ public class DoubleEntryAccountingEngine {
 
             JournalEntryLine line = new JournalEntryLine();
             line.setAccountId(lineReq.getAccountId());
+            line.setCostCentreId(lineReq.getCostCentreId());
             line.setLineNumber(lineNum++);
             line.setDebitAmount(debit);
             line.setCreditAmount(credit);
@@ -503,6 +516,7 @@ public class DoubleEntryAccountingEngine {
         for (JournalEntryLine origLine : originalLines) {
             JournalEntryLine revLine = new JournalEntryLine();
             revLine.setAccountId(origLine.getAccountId());
+            revLine.setCostCentreId(origLine.getCostCentreId());
             revLine.setLineNumber(lineNum++);
             // Swap debit and credit amounts for reversal
             revLine.setDebitAmount(origLine.getCreditAmount());
@@ -833,19 +847,71 @@ public class DoubleEntryAccountingEngine {
         return amount.setScale(4, RoundingMode.HALF_UP);
     }
 
+    private void validateAndLoadActiveCostCentresForShare(UUID organizationId, Collection<UUID> costCentreIds) {
+        if (costCentreIds == null || costCentreRepository == null) {
+            return;
+        }
+        List<UUID> distinctSortedIds = costCentreIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+        if (distinctSortedIds.isEmpty()) {
+            return;
+        }
+
+        List<CostCentre> locked = costCentreRepository.findByOrganizationIdAndIdInForShare(organizationId, distinctSortedIds);
+        Map<UUID, CostCentre> found = locked.stream()
+                .collect(Collectors.toMap(CostCentre::getId, c -> c));
+
+        for (UUID requestedId : distinctSortedIds) {
+            CostCentre cc = found.get(requestedId);
+            if (cc == null) {
+                throw new IllegalArgumentException("Cost centre not found in this organization: " + requestedId);
+            }
+            if (!cc.isActive()) {
+                throw new IllegalArgumentException("Cost centre '" + cc.getCode() + "' is inactive and cannot be assigned to new transactions");
+            }
+        }
+    }
+
     private JournalEntryResponse mapToResponse(JournalEntry e, Map<UUID, ChartOfAccount> accountsCache) {
         List<JournalEntryLine> lines = e.getLines();
         if (lines == null || lines.isEmpty()) {
             lines = lineRepository.findByJournalEntryIdOrderByLineNumberAsc(e.getId());
         }
 
+        Map<UUID, CostCentre> costCentreMap = Collections.emptyMap();
+        if (costCentreRepository != null) {
+            Set<UUID> ccIds = lines.stream()
+                    .map(JournalEntryLine::getCostCentreId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            if (!ccIds.isEmpty()) {
+                costCentreMap = costCentreRepository.findByOrganizationIdAndIdIn(e.getOrganizationId(), ccIds)
+                        .stream()
+                        .collect(Collectors.toMap(CostCentre::getId, c -> c));
+            }
+        }
+        Map<UUID, CostCentre> resolvedCostCentres = costCentreMap;
+
         List<JournalEntryLineResponse> lineResponses = lines.stream().map(l -> {
             ChartOfAccount acc = accountsCache.get(l.getAccountId());
             String code = acc != null ? acc.getAccountCode() : "";
             String name = acc != null ? acc.getAccountName() : "";
-            return new JournalEntryLineResponse(
+            JournalEntryLineResponse lr = new JournalEntryLineResponse(
                     l.getId(), l.getAccountId(), code, name, l.getLineNumber(),
                     l.getDebitAmount(), l.getCreditAmount(), l.getDescription());
+            if (l.getCostCentreId() != null) {
+                lr.setCostCentreId(l.getCostCentreId());
+                CostCentre cc = resolvedCostCentres.get(l.getCostCentreId());
+                if (cc != null) {
+                    lr.setCostCentreCode(cc.getCode());
+                    lr.setCostCentreName(cc.getName());
+                    lr.setCostCentreActive(cc.isActive());
+                }
+            }
+            return lr;
         }).collect(Collectors.toList());
 
         return new JournalEntryResponse(

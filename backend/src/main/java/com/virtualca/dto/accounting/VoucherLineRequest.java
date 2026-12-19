@@ -12,6 +12,7 @@ public class VoucherLineRequest {
     private BigDecimal debitAmount = BigDecimal.ZERO;
     private BigDecimal creditAmount = BigDecimal.ZERO;
     private String description;
+    private UUID costCentreId;
 
     public VoucherLineRequest() {}
 
@@ -30,5 +31,7 @@ public class VoucherLineRequest {
     public void setCreditAmount(BigDecimal creditAmount) { this.creditAmount = creditAmount; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public UUID getCostCentreId() { return costCentreId; }
+    public void setCostCentreId(UUID costCentreId) { this.costCentreId = costCentreId; }
 }
 

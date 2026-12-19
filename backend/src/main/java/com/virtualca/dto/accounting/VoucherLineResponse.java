@@ -13,6 +13,9 @@ public class VoucherLineResponse {
     private BigDecimal debitAmount;
     private BigDecimal creditAmount;
     private String description;
+    private UUID costCentreId;
+    private String costCentreCode;
+    private String costCentreName;
 
     public VoucherLineResponse() {}
 
@@ -44,5 +47,11 @@ public class VoucherLineResponse {
     public void setCreditAmount(BigDecimal creditAmount) { this.creditAmount = creditAmount; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public UUID getCostCentreId() { return costCentreId; }
+    public void setCostCentreId(UUID costCentreId) { this.costCentreId = costCentreId; }
+    public String getCostCentreCode() { return costCentreCode; }
+    public void setCostCentreCode(String costCentreCode) { this.costCentreCode = costCentreCode; }
+    public String getCostCentreName() { return costCentreName; }
+    public void setCostCentreName(String costCentreName) { this.costCentreName = costCentreName; }
 }
 

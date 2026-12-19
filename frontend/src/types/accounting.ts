@@ -63,6 +63,10 @@ export interface JournalEntryLine {
   debitAmount: number;
   creditAmount: number;
   description?: string;
+  costCentreId?: string;
+  costCentreCode?: string;
+  costCentreName?: string;
+  costCentreActive?: boolean;
 }
 
 export interface JournalEntry {

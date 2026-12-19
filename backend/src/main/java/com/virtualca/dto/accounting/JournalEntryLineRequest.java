@@ -17,6 +17,8 @@ public class JournalEntryLineRequest {
     @Size(max = 500)
     private String description;
 
+    private UUID costCentreId;
+
     public JournalEntryLineRequest() {}
 
     public JournalEntryLineRequest(UUID accountId, BigDecimal debitAmount, BigDecimal creditAmount, String description) {
@@ -34,5 +36,7 @@ public class JournalEntryLineRequest {
     public void setCreditAmount(BigDecimal creditAmount) { this.creditAmount = creditAmount; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public UUID getCostCentreId() { return costCentreId; }
+    public void setCostCentreId(UUID costCentreId) { this.costCentreId = costCentreId; }
 }
 

@@ -22,6 +22,9 @@ public class AccountingVoucherLine {
     @Column(name = "account_id", nullable = false)
     private UUID accountId;
 
+    @Column(name = "cost_centre_id")
+    private UUID costCentreId;
+
     @Column(name = "line_number", nullable = false)
     private int lineNumber;
 
@@ -57,6 +60,9 @@ public class AccountingVoucherLine {
 
     public UUID getAccountId() { return accountId; }
     public void setAccountId(UUID accountId) { this.accountId = accountId; }
+
+    public UUID getCostCentreId() { return costCentreId; }
+    public void setCostCentreId(UUID costCentreId) { this.costCentreId = costCentreId; }
 
     public int getLineNumber() { return lineNumber; }
     public void setLineNumber(int lineNumber) { this.lineNumber = lineNumber; }

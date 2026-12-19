@@ -56,7 +56,16 @@ public class CostCentreService {
 
     @Transactional
     public CostCentreResponse update(UUID orgId, UUID id, CostCentreRequest request, UUID actorId, String actorEmail) {
-        CostCentre cc = repository.findByIdAndOrganizationId(id, orgId)
+        UUID newParentId = request.getParentId();
+        // Acquire locks in deterministic ascending UUID order to prevent deadlocks on concurrent reparenting
+        if (newParentId != null && !newParentId.equals(id)) {
+            List<UUID> lockOrder = new ArrayList<>(List.of(id, newParentId));
+            Collections.sort(lockOrder);
+            for (UUID lockId : lockOrder) {
+                repository.findByIdAndOrganizationIdForUpdate(lockId, orgId);
+            }
+        }
+        CostCentre cc = repository.findByIdAndOrganizationIdForUpdate(id, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cost centre not found with id: " + id));
 
         String code = normalizeCode(request.getCode());
@@ -66,7 +75,6 @@ public class CostCentreService {
         }
 
         UUID oldParentId = cc.getParentId();
-        UUID newParentId = request.getParentId();
         CostCentre parent = null;
         if (newParentId != null) {
             parent = loadAndValidateParent(orgId, id, newParentId);
@@ -93,7 +101,7 @@ public class CostCentreService {
 
     @Transactional
     public CostCentreResponse deactivate(UUID orgId, UUID id, UUID actorId, String actorEmail) {
-        CostCentre cc = repository.findByIdAndOrganizationId(id, orgId)
+        CostCentre cc = repository.findByIdAndOrganizationIdForUpdate(id, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cost centre not found with id: " + id));
 
         if (!cc.isActive()) {

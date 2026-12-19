@@ -42,6 +42,9 @@ public class VoucherService {
     private ArApAllocationRepository arApAllocationRepository;
 
     @Autowired(required = false)
+    private CostCentreRepository costCentreRepository;
+
+    @Autowired(required = false)
     private BankTransactionMatchRepository bankTransactionMatchRepository;
 
     @Autowired(required = false)
@@ -166,6 +169,7 @@ public class VoucherService {
 
             AccountingVoucherLine line = new AccountingVoucherLine();
             line.setAccountId(lineReq.getAccountId());
+            line.setCostCentreId(lineReq.getCostCentreId());
             line.setLineNumber(lineNum++);
             line.setDebitAmount(dr);
             line.setCreditAmount(cr);
@@ -282,6 +286,7 @@ public class VoucherService {
 
             AccountingVoucherLine line = new AccountingVoucherLine();
             line.setAccountId(lineReq.getAccountId());
+            line.setCostCentreId(lineReq.getCostCentreId());
             line.setLineNumber(lineNum++);
             line.setDebitAmount(dr);
             line.setCreditAmount(cr);
@@ -368,7 +373,11 @@ public class VoucherService {
         validateDoubleEntryBalance(sumDebit, sumCredit);
 
         List<VoucherLineRequest> lineRequests = lines.stream()
-                .map(l -> new VoucherLineRequest(l.getAccountId(), l.getDebitAmount(), l.getCreditAmount(), l.getDescription()))
+                .map(l -> {
+                    VoucherLineRequest vlr = new VoucherLineRequest(l.getAccountId(), l.getDebitAmount(), l.getCreditAmount(), l.getDescription());
+                    vlr.setCostCentreId(l.getCostCentreId());
+                    return vlr;
+                })
                 .collect(Collectors.toList());
 
         Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, lineRequests);
@@ -480,6 +489,7 @@ public class VoucherService {
         for (AccountingVoucherLine origLine : originalLines) {
             AccountingVoucherLine revLine = new AccountingVoucherLine();
             revLine.setAccountId(origLine.getAccountId());
+            revLine.setCostCentreId(origLine.getCostCentreId());
             revLine.setLineNumber(lineNum++);
             // Swap debit and credit amounts for reversal
             revLine.setDebitAmount(origLine.getCreditAmount());
@@ -816,12 +826,16 @@ public class VoucherService {
 
     private JournalEntryRequest buildJournalEntryRequest(AccountingVoucher voucher, String voucherNumber, List<VoucherLineRequest> lines) {
         List<JournalEntryLineRequest> jeLines = lines.stream()
-                .map(l -> new JournalEntryLineRequest(
-                        l.getAccountId(),
-                        sanitizeAmount(l.getDebitAmount()),
-                        sanitizeAmount(l.getCreditAmount()),
-                        l.getDescription() != null ? l.getDescription() : (voucher.getVoucherType() + " Voucher " + voucherNumber)
-                ))
+                .map(l -> {
+                    JournalEntryLineRequest jel = new JournalEntryLineRequest(
+                            l.getAccountId(),
+                            sanitizeAmount(l.getDebitAmount()),
+                            sanitizeAmount(l.getCreditAmount()),
+                            l.getDescription() != null ? l.getDescription() : (voucher.getVoucherType() + " Voucher " + voucherNumber)
+                    );
+                    jel.setCostCentreId(l.getCostCentreId());
+                    return jel;
+                })
                 .collect(Collectors.toList());
 
         String memo = voucher.getDescription() != null && !voucher.getDescription().isBlank()
@@ -921,13 +935,36 @@ public class VoucherService {
             lines = lineRepository.findByVoucherIdOrderByLineNumberAsc(v.getId());
         }
 
+        Map<UUID, CostCentre> ccMap = Collections.emptyMap();
+        if (costCentreRepository != null) {
+            Set<UUID> ccIds = lines.stream()
+                    .map(AccountingVoucherLine::getCostCentreId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            if (!ccIds.isEmpty()) {
+                ccMap = costCentreRepository.findByOrganizationIdAndIdIn(v.getOrganizationId(), ccIds)
+                        .stream()
+                        .collect(Collectors.toMap(CostCentre::getId, c -> c));
+            }
+        }
+        Map<UUID, CostCentre> resolvedCcMap = ccMap;
+
         List<VoucherLineResponse> lineResponses = lines.stream().map(l -> {
             ChartOfAccount acc = accountsCache.get(l.getAccountId());
             String code = acc != null ? acc.getAccountCode() : "";
             String name = acc != null ? acc.getAccountName() : "";
-            return new VoucherLineResponse(
+            VoucherLineResponse vr = new VoucherLineResponse(
                     l.getId(), l.getAccountId(), code, name, l.getLineNumber(),
                     l.getDebitAmount(), l.getCreditAmount(), l.getDescription());
+            if (l.getCostCentreId() != null) {
+                vr.setCostCentreId(l.getCostCentreId());
+                CostCentre cc = resolvedCcMap.get(l.getCostCentreId());
+                if (cc != null) {
+                    vr.setCostCentreCode(cc.getCode());
+                    vr.setCostCentreName(cc.getName());
+                }
+            }
+            return vr;
         }).collect(Collectors.toList());
 
         BigDecimal sumDebit = lines.stream().map(AccountingVoucherLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add);

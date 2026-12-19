@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { JournalEntry, ChartOfAccount, JournalValidationResult } from '../../types/accounting';
+import { JournalEntry, ChartOfAccount, JournalValidationResult, CostCentre } from '../../types/accounting';
 import { ExportButtons, ExportFormat } from '../../components/ExportButtons';
+import { useAuth } from '../../context/AuthContext';
+import { useApi } from '../../hooks/useApi';
 
 interface JournalEntriesViewProps {
   entries: JournalEntry[];
@@ -23,6 +25,7 @@ interface LineState {
   debitAmount: number | string;
   creditAmount: number | string;
   description: string;
+  costCentreId: string;
 }
 
 export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
@@ -40,6 +43,26 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   onExport,
 }) => {
   const { t } = useTranslation();
+  const { activeOrgId } = useAuth();
+  const { request } = useApi();
+  const [costCentres, setCostCentres] = useState<CostCentre[]>([]);
+
+  useEffect(() => {
+    if (!activeOrgId) return;
+    let cancelled = false;
+    (request('GET', `/api/accounting/cost-centres?organizationId=${activeOrgId}&active=true&page=0&size=100`) as Promise<{ content?: CostCentre[] }>)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.content)) {
+          setCostCentres(res.content);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCostCentres([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrgId, request]);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -69,8 +92,8 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   const [referenceNumber, setReferenceNumber] = useState('');
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<LineState[]>([
-    { accountId: '', debitAmount: '', creditAmount: '', description: '' },
-    { accountId: '', debitAmount: '', creditAmount: '', description: '' },
+    { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
+    { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
   ]);
 
   const formatCurrency = (val: number | undefined | null) => {
@@ -96,7 +119,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   };
 
   const addLine = () => {
-    setLines([...lines, { accountId: '', debitAmount: '', creditAmount: '', description: '' }]);
+    setLines([...lines, { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' }]);
   };
 
   const removeLine = (index: number) => {
@@ -127,8 +150,8 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
     setReferenceNumber('');
     setDescription('');
     setLines([
-      { accountId: '', debitAmount: '', creditAmount: '', description: '' },
-      { accountId: '', debitAmount: '', creditAmount: '', description: '' },
+      { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
+      { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
     ]);
     setFormErrorMsg('');
     setIsEditorOpen(true);
@@ -146,12 +169,13 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
           debitAmount: l.debitAmount > 0 ? l.debitAmount : '',
           creditAmount: l.creditAmount > 0 ? l.creditAmount : '',
           description: l.description || '',
+          costCentreId: l.costCentreId || '',
         }))
       );
     } else {
       setLines([
-        { accountId: '', debitAmount: '', creditAmount: '', description: '' },
-        { accountId: '', debitAmount: '', creditAmount: '', description: '' },
+        { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
+        { accountId: '', debitAmount: '', creditAmount: '', description: '', costCentreId: '' },
       ]);
     }
     setFormErrorMsg('');
@@ -168,6 +192,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
       debitAmount: Number(l.debitAmount) || 0,
       creditAmount: Number(l.creditAmount) || 0,
       description: l.description.trim() || undefined,
+      costCentreId: l.costCentreId || undefined,
     })),
   });
 
@@ -572,6 +597,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                   <tr>
                     <th>#</th>
                     <th>{t('accounting.coa.name', 'Account')}</th>
+                    <th>{t('costCentre.label', 'Cost Centre')}</th>
                     <th>{t('accounting.table.description', 'Line Memo')}</th>
                     <th className="text-right">{t('accounting.table.debit', 'Debit')}</th>
                     <th className="text-right">{t('accounting.table.credit', 'Credit')}</th>
@@ -583,6 +609,20 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                       <td>{idx + 1}</td>
                       <td>
                         <strong>{l.accountCode}</strong> — {l.accountName}
+                      </td>
+                      <td>
+                        {l.costCentreCode ? (
+                          <span>
+                            {l.costCentreCode} - {l.costCentreName}
+                            {l.costCentreActive === false && (
+                              <span className="badge badge-reversed ml-1" style={{ fontSize: '0.7em' }}>
+                                {t('inactive', 'Inactive')}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td>{l.description || '—'}</td>
                       <td className="text-right font-mono">
@@ -596,7 +636,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                 </tbody>
                 <tfoot>
                   <tr className="font-bold">
-                    <td colSpan={3} className="text-right">
+                    <td colSpan={4} className="text-right">
                       {t('total', 'Totals')}:
                     </td>
                     <td className="text-right font-mono">{formatCurrency(selectedEntry.totalDebit)}</td>
@@ -720,12 +760,13 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                   <table className="data-table line-editor-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '38%' }}>{t('accounting.coa.name', 'Account')} *</th>
-                        <th style={{ width: '22%' }}>{t('accounting.table.description', 'Line Memo')}</th>
-                        <th style={{ width: '18%' }} className="text-right">
+                        <th style={{ width: '28%' }}>{t('accounting.coa.name', 'Account')} *</th>
+                        <th style={{ width: '18%' }}>{t('costCentre.label', 'Cost Centre')}</th>
+                        <th style={{ width: '18%' }}>{t('accounting.table.description', 'Line Memo')}</th>
+                        <th style={{ width: '16%' }} className="text-right">
                           {t('accounting.table.debit', 'Debit')}
                         </th>
-                        <th style={{ width: '18%' }} className="text-right">
+                        <th style={{ width: '16%' }} className="text-right">
                           {t('accounting.table.credit', 'Credit')}
                         </th>
                         <th style={{ width: '4%' }}></th>
@@ -749,6 +790,21 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                                     {a.accountCode} - {a.accountName} ({a.accountType})
                                   </option>
                                 ))}
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              className="form-control"
+                              aria-label={t('costCentre.label', 'Cost Centre')}
+                              value={line.costCentreId}
+                              onChange={(e) => handleLineChange(idx, 'costCentreId', e.target.value)}
+                            >
+                              <option value="">{t('costCentre.none', '— None —')}</option>
+                              {costCentres.map((cc) => (
+                                <option key={cc.id} value={cc.id}>
+                                  {cc.code} - {cc.name}
+                                </option>
+                              ))}
                             </select>
                           </td>
                           <td>
