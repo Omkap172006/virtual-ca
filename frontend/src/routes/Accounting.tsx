@@ -312,9 +312,9 @@ export const Accounting: React.FC = () => {
     await loadInitialData();
   };
 
-  const handleReopenPeriod = async (periodId: string) => {
+  const handleReopenPeriod = async (periodId: string, reason: string) => {
     if (!activeOrgId) return;
-    await request('POST', `/api/accounting/periods/${periodId}/reopen?organizationId=${activeOrgId}`);
+    await request('POST', `/api/accounting/periods/${periodId}/reopen?organizationId=${activeOrgId}`, { reason });
     await loadInitialData();
   };
 

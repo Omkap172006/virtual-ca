@@ -1,7 +1,11 @@
 package com.virtualca.repository.accounting;
 
 import com.virtualca.model.accounting.FinancialYear;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -15,5 +19,9 @@ public interface FinancialYearRepository extends JpaRepository<FinancialYear, UU
     Optional<FinancialYear> findByOrganizationIdAndName(UUID organizationId, String name);
     Optional<FinancialYear> findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             UUID organizationId, LocalDate date1, LocalDate date2);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FinancialYear f WHERE f.id = :id AND f.organizationId = :organizationId")
+    Optional<FinancialYear> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("organizationId") UUID organizationId);
 }
 

@@ -821,7 +821,11 @@ class AccountingEngineTest {
     @Test
     void financialYear_overlapDetection_throwsException() {
         AccountingPeriodService realPeriodService = new AccountingPeriodService(
-                financialYearRepository, periodRepository, auditLogService);
+                financialYearRepository,
+                periodRepository,
+                mock(com.virtualca.repository.accounting.PeriodReopenLogRepository.class),
+                mock(com.virtualca.service.accounting.PeriodCloseChecklistService.class),
+                auditLogService);
 
         FinancialYear existingFy = FinancialYear.builder()
                 .id(UUID.randomUUID())

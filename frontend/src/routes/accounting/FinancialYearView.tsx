@@ -8,8 +8,15 @@ interface FinancialYearViewProps {
   loading: boolean;
   onCreateFinancialYear: (req: Record<string, unknown>) => Promise<void>;
   onClosePeriod: (periodId: string) => Promise<void>;
-  onReopenPeriod: (periodId: string) => Promise<void>;
+  onReopenPeriod: (periodId: string, reason: string) => Promise<void>;
   onCreatePeriod?: (req: Record<string, unknown>) => Promise<void>;
+}
+
+interface PeriodActionTarget {
+  id: string;
+  periodName: string;
+  fyName: string;
+  fyClosed: boolean;
 }
 
 export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
@@ -37,6 +44,60 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
   const [periodName, setPeriodName] = useState('');
   const [periodStartDate, setPeriodStartDate] = useState('');
   const [periodEndDate, setPeriodEndDate] = useState('');
+
+  // Close / Reopen controls
+  const [closeTarget, setCloseTarget] = useState<PeriodActionTarget | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<PeriodActionTarget | null>(null);
+  const [reopenReason, setReopenReason] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const handleConfirmClose = async () => {
+    if (!closeTarget) return;
+    setActionBusy(true);
+    setActionError('');
+    setActionSuccess('');
+    try {
+      await onClosePeriod(closeTarget.id);
+      setActionSuccess(
+        t('accounting.fy.closeSuccess', 'Accounting period closed successfully.')
+      );
+      setCloseTarget(null);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Failed to close accounting period');
+      setCloseTarget(null);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reopenTarget) return;
+    const trimmed = reopenReason.trim();
+    if (trimmed.length < 5) {
+      setActionError(
+        t('accounting.fy.reopenReasonRequired', 'Reopen reason is required (minimum 5 characters).')
+      );
+      return;
+    }
+    setActionBusy(true);
+    setActionError('');
+    setActionSuccess('');
+    try {
+      await onReopenPeriod(reopenTarget.id, trimmed);
+      setActionSuccess(
+        t('accounting.fy.reopenSuccess', 'Accounting period reopened successfully.')
+      );
+      setReopenTarget(null);
+      setReopenReason('');
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Failed to reopen accounting period');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const setIndiaPreset = () => {
     const currentYear = new Date().getFullYear();
@@ -151,6 +212,9 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
         </div>
       </div>
 
+      {actionError && <div className="alert alert-danger mb-3" role="alert">{actionError}</div>}
+      {actionSuccess && <div className="alert alert-success mb-3" role="status">{actionSuccess}</div>}
+
       {loading ? (
         <div className="loading-spinner">{t('loading', 'Loading financial periods…')}</div>
       ) : financialYears.length > 0 ? (
@@ -213,14 +277,36 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
                           {p.isClosed ? (
                             <button
                               className="btn btn-sm btn-outline"
-                              onClick={() => onReopenPeriod(p.id)}
+                              disabled={fy.isClosed}
+                              title={fy.isClosed ? t('accounting.fy.cannotReopenClosedFy', 'Cannot reopen period in a closed financial year') : undefined}
+                              onClick={() => {
+                                setActionError('');
+                                setActionSuccess('');
+                                setReopenReason('');
+                                setReopenTarget({
+                                  id: p.id,
+                                  periodName: p.periodName,
+                                  fyName: fy.yearName,
+                                  fyClosed: fy.isClosed,
+                                });
+                              }}
                             >
                               🔓 {t('accounting.fy.reopen', 'Reopen Period')}
                             </button>
                           ) : (
                             <button
                               className="btn btn-sm btn-outline text-danger"
-                              onClick={() => onClosePeriod(p.id)}
+                              disabled={fy.isClosed}
+                              onClick={() => {
+                                setActionError('');
+                                setActionSuccess('');
+                                setCloseTarget({
+                                  id: p.id,
+                                  periodName: p.periodName,
+                                  fyName: fy.yearName,
+                                  fyClosed: fy.isClosed,
+                                });
+                              }}
                             >
                               🔒 {t('accounting.fy.closePeriod', 'Close Period')}
                             </button>
@@ -405,6 +491,106 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
           </div>
         </div>
       )}
+      {/* Close Period Confirmation Modal */}
+      {closeTarget && (
+        <div className="modal-backdrop" onClick={() => !actionBusy && setCloseTarget(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{t('accounting.fy.confirmCloseTitle', 'Close Accounting Period')}</h3>
+              <button className="btn-close" onClick={() => !actionBusy && setCloseTarget(null)}>
+                ✕
+              </button>
+            </div>
+            <div className="modal-body">
+              <p>
+                {t(
+                  'accounting.fy.confirmCloseDesc',
+                  'Close "{{period}}" ({{fy}})? The close checklist will be re-evaluated before locking. Hard blockers and unacknowledged warnings will prevent closure.',
+                  { period: closeTarget.periodName, fy: closeTarget.fyName }
+                )}
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={actionBusy}
+                onClick={() => setCloseTarget(null)}
+              >
+                {t('cancel', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={actionBusy}
+                onClick={handleConfirmClose}
+              >
+                {actionBusy
+                  ? t('form.saving', 'Closing…')
+                  : t('accounting.fy.closePeriod', 'Close Period')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reopen Period Modal */}
+      {reopenTarget && (
+        <div className="modal-backdrop" onClick={() => !actionBusy && setReopenTarget(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{t('accounting.fy.reopenTitle', 'Reopen Accounting Period')}</h3>
+              <button className="btn-close" onClick={() => !actionBusy && setReopenTarget(null)}>
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReopen}>
+              <div className="modal-body">
+                {actionError && <div className="alert alert-danger mb-3" role="alert">{actionError}</div>}
+                <p className="mb-3">
+                  {t(
+                    'accounting.fy.reopenDesc',
+                    'Provide a mandatory audit reason to reopen "{{period}}" ({{fy}}).',
+                    { period: reopenTarget.periodName, fy: reopenTarget.fyName }
+                  )}
+                </p>
+                <div className="form-group">
+                  <label htmlFor="reopen-reason-input">
+                    {t('accounting.fy.reopenReasonLabel', 'Reason for Reopening')} *
+                  </label>
+                  <textarea
+                    id="reopen-reason-input"
+                    className="form-control"
+                    rows={3}
+                    value={reopenReason}
+                    onChange={(e) => setReopenReason(e.target.value)}
+                    placeholder={t('accounting.fy.reopenReasonPlaceholder', 'e.g. Late supplier invoice adjustment approved by CA')}
+                    minLength={5}
+                    maxLength={1000}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={actionBusy}
+                  onClick={() => setReopenTarget(null)}
+                >
+                  {t('cancel', 'Cancel')}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={actionBusy}>
+                  {actionBusy
+                    ? t('form.saving', 'Reopening…')
+                    : t('accounting.fy.reopen', 'Reopen Period')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <PeriodCloseChecklistPanel financialYears={financialYears} />
     </div>
   );

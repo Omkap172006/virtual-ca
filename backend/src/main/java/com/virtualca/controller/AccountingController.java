@@ -226,9 +226,20 @@ public class AccountingController {
             @RequestParam("organizationId") UUID orgId,
             @PathVariable("id") UUID periodId,
             @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @RequestBody(required = false) PeriodReopenRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
-        periodService.reopenPeriod(orgId, periodId, principal.getId(), principal.getUsername());
+        String reason = request != null ? request.getReason() : null;
+        periodService.reopenPeriod(orgId, periodId, reason, principal.getId(), principal.getUsername());
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/periods/{id}/reopen-logs")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<List<PeriodReopenLogResponse>> getPeriodReopenLogs(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID periodId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(periodService.getReopenLogs(orgId, periodId));
     }
 
     // 4. Journal Entries

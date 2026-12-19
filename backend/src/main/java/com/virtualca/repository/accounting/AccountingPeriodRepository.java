@@ -1,7 +1,11 @@
 package com.virtualca.repository.accounting;
 
 import com.virtualca.model.accounting.AccountingPeriod;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -17,5 +21,12 @@ public interface AccountingPeriodRepository extends JpaRepository<AccountingPeri
             UUID organizationId, LocalDate date1, LocalDate date2);
     Optional<AccountingPeriod> findByOrganizationIdAndFinancialYearIdAndPeriodNumber(
             UUID organizationId, UUID financialYearId, int periodNumber);
+
+    @Query("SELECT p.financialYearId FROM AccountingPeriod p WHERE p.id = :id AND p.organizationId = :organizationId")
+    Optional<UUID> findFinancialYearIdByIdAndOrganizationId(@Param("id") UUID id, @Param("organizationId") UUID organizationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM AccountingPeriod p WHERE p.id = :id AND p.organizationId = :organizationId")
+    Optional<AccountingPeriod> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("organizationId") UUID organizationId);
 }
 
