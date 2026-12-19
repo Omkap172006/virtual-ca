@@ -36,6 +36,7 @@ import { ArApReportsView } from './accounting/ArApReportsView';
 import { ArApSettlementView } from './accounting/ArApSettlementView';
 import { BankAccountsView } from './accounting/BankAccountsView';
 import { FixedAssetsView } from './accounting/FixedAssetsView';
+import { CostCentresView } from './accounting/CostCentresView';
 
 export const Accounting: React.FC = () => {
   const { t } = useTranslation();
@@ -526,6 +527,12 @@ export const Accounting: React.FC = () => {
         >
           🏢 {t('accounting.nav.fixedAssets', 'Fixed Assets')}
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'cost-centres' ? 'active' : ''}`}
+          onClick={() => setActiveTab('cost-centres')}
+        >
+          🏷️ {t('accounting.nav.costCentres', 'Cost Centres')}
+        </button>
       </div>
 
       {/* Tab Panels */}
@@ -703,6 +710,10 @@ export const Accounting: React.FC = () => {
             accounts={accounts}
             suppliers={suppliers}
           />
+        )}
+
+        {activeTab === 'cost-centres' && activeOrgId && (
+          <CostCentresView canManage={canManageArAp} />
         )}
       </div>
     </div>

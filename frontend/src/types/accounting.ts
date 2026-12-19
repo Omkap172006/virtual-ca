@@ -298,6 +298,31 @@ export interface FinancialYearCloseResult {
   notes?: string;
 }
 
+export interface CostCentre {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  description?: string;
+  parentId?: string;
+  parentCode?: string;
+  parentName?: string;
+  active: boolean;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CostCentreTreeNode {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+  parentId?: string;
+  active: boolean;
+  children: CostCentreTreeNode[];
+}
+
 export interface Customer {
   id: string;
   organizationId: string;
