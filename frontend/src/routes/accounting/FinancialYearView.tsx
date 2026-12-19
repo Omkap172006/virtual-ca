@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FinancialYear } from '../../types/accounting';
+import PeriodCloseChecklistPanel from './PeriodCloseChecklistPanel';
 
 interface FinancialYearViewProps {
   financialYears: FinancialYear[];
@@ -404,6 +405,7 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
           </div>
         </div>
       )}
+      <PeriodCloseChecklistPanel financialYears={financialYears} />
     </div>
   );
 };
