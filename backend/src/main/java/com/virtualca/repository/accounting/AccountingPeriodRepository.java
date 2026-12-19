@@ -22,6 +22,12 @@ public interface AccountingPeriodRepository extends JpaRepository<AccountingPeri
     Optional<AccountingPeriod> findByOrganizationIdAndFinancialYearIdAndPeriodNumber(
             UUID organizationId, UUID financialYearId, int periodNumber);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT p FROM AccountingPeriod p WHERE p.organizationId = :organizationId AND p.startDate <= :date AND p.endDate >= :date")
+    Optional<AccountingPeriod> findByOrganizationIdAndDateForShare(
+            @Param("organizationId") UUID organizationId,
+            @Param("date") LocalDate date);
+
     @Query("SELECT p.financialYearId FROM AccountingPeriod p WHERE p.id = :id AND p.organizationId = :organizationId")
     Optional<UUID> findFinancialYearIdByIdAndOrganizationId(@Param("id") UUID id, @Param("organizationId") UUID organizationId);
 

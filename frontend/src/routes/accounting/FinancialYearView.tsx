@@ -12,6 +12,7 @@ interface FinancialYearViewProps {
   onReopenPeriod: (periodId: string, reason: string) => Promise<void>;
   onCreatePeriod?: (req: Record<string, unknown>) => Promise<void>;
   onFinancialYearClosed?: () => Promise<void>;
+  onViewJournalEntry?: (journalEntryId: string) => void;
 }
 
 interface PeriodActionTarget {
@@ -29,6 +30,7 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
   onReopenPeriod,
   onCreatePeriod,
   onFinancialYearClosed,
+  onViewJournalEntry,
 }) => {
   const { t } = useTranslation();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -237,12 +239,14 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
                     ? t('accounting.fy.closed', 'Fiscal Year Closed')
                     : t('accounting.fy.open', 'Fiscal Year Open')}
                 </span>
-                {fy.isClosed && fy.closingJournalEntryId && (
-                  <span className="text-xs text-muted ml-2">
-                    {t('accounting.fy.closingJournalRef', 'Closing Journal')}: {fy.closingJournalEntryId}
-                  </span>
-                )}
-                {!fy.isClosed && (
+                {fy.isClosed ? (
+                  <button
+                    className="btn btn-sm btn-outline ml-2"
+                    onClick={() => setYearEndCloseTarget(fy)}
+                  >
+                    {t('accounting.fy.viewClosingSummaryBtn', 'View Closing Summary')}
+                  </button>
+                ) : (
                   <button
                     className="btn btn-sm btn-primary ml-2"
                     style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
@@ -618,6 +622,7 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
               await onFinancialYearClosed();
             }
           }}
+          onViewJournalEntry={onViewJournalEntry}
         />
       )}
 

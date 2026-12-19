@@ -109,6 +109,18 @@ public interface JournalEntryLineRepository
            "FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
            "AND j.entryDate BETWEEN :startDate AND :endDate " +
+           "AND (:excludedEntryId IS NULL OR j.id <> :excludedEntryId) " +
+           "GROUP BY l.accountId")
+    List<Object[]> summarizePostedDebitsAndCreditsByAccountBetweenExcluding(
+            @Param("orgId") UUID orgId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("excludedEntryId") UUID excludedEntryId);
+
+    @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND j.entryDate BETWEEN :startDate AND :endDate " +
            "GROUP BY l.accountId")
     List<Object[]> summarizePostedDebitsAndCreditsByAccountBetween(
             @Param("orgId") UUID orgId,

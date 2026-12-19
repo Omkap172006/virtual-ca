@@ -13,6 +13,7 @@ interface FinancialYearClosingModalProps {
   financialYear: FinancialYear;
   onClose: () => void;
   onClosedSuccess: () => Promise<void>;
+  onViewJournalEntry?: (journalEntryId: string) => void;
 }
 
 const formatInr = (val: number) =>
@@ -27,6 +28,7 @@ export const FinancialYearClosingModal: React.FC<FinancialYearClosingModalProps>
   financialYear,
   onClose,
   onClosedSuccess,
+  onViewJournalEntry,
 }) => {
   const { t } = useTranslation();
   const { request } = useApi();
@@ -48,6 +50,14 @@ export const FinancialYearClosingModal: React.FC<FinancialYearClosingModalProps>
     setLoadingReadiness(true);
     setErrorMsg('');
     try {
+      if (financialYear.isClosed) {
+        const summary = (await request(
+          'GET',
+          `/api/accounting/financial-years/${financialYear.id}/closing-summary?organizationId=${activeOrgId}`
+        )) as FinancialYearCloseResult;
+        setCloseResult(summary);
+        return;
+      }
       const data = (await request(
         'GET',
         `/api/accounting/financial-years/${financialYear.id}/closing-readiness?organizationId=${activeOrgId}`
@@ -149,9 +159,14 @@ export const FinancialYearClosingModal: React.FC<FinancialYearClosingModalProps>
 
           {closeResult ? (
             <div className="alert alert-success" role="status">
-              <h4 style={{ marginTop: 0 }}>
-                {t('accounting.fy.yearEndCloseSuccess', 'Financial Year Closed & Locked')}
-              </h4>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <h4 style={{ marginTop: 0, marginBottom: '8px' }}>
+                  {t('accounting.fy.yearEndCloseSuccess', 'Executed Year-End Closing (Locked)')}
+                </h4>
+                <span className="badge badge-posted">
+                  {t('accounting.fy.executedBadge', 'POSTED & LOCKED')}
+                </span>
+              </div>
               <p>
                 {t('accounting.fy.retainedEarningsAccount', 'Retained Earnings Account')}:{' '}
                 <strong>
@@ -159,16 +174,41 @@ export const FinancialYearClosingModal: React.FC<FinancialYearClosingModalProps>
                 </strong>
               </p>
               <p>
+                {t('accounting.fy.totalIncome', 'Total Income')}:{' '}
+                <strong>{formatInr(closeResult.totalIncome)}</strong> |{' '}
+                {t('accounting.fy.totalExpenses', 'Total Expenses')}:{' '}
+                <strong>{formatInr(closeResult.totalExpense)}</strong> |{' '}
                 {t('accounting.fy.netProfitOrLoss', 'Net Profit / (Loss)')}:{' '}
                 <strong>{formatInr(closeResult.netProfitOrLoss)}</strong>
               </p>
               <p>
+                {t('accounting.fy.closedAtLabel', 'Closed At')}:{' '}
+                <strong>{new Date(closeResult.closedAt).toLocaleString()}</strong>
+              </p>
+              {closeResult.notes && (
+                <p>
+                  {t('accounting.fy.closingNotes', 'Closing Notes')}: <strong>{closeResult.notes}</strong>
+                </p>
+              )}
+              <p style={{ marginBottom: 0 }}>
                 {t('accounting.fy.closingJournalRef', 'Closing Journal Reference')}:{' '}
                 <strong>
                   {closeResult.closingEntryPosted
-                    ? `${closeResult.closingJournalEntryNumber} (${closeResult.closingJournalEntryId})`
+                    ? `${closeResult.closingJournalEntryNumber || ''} (${closeResult.closingJournalEntryId})`
                     : t('accounting.fy.noZeroJournalNeeded', 'Zero P&L balances — no closing journal required')}
                 </strong>
+                {closeResult.closingEntryPosted && closeResult.closingJournalEntryId && onViewJournalEntry && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-xs ml-2"
+                    onClick={() => {
+                      onViewJournalEntry(closeResult.closingJournalEntryId!);
+                      onClose();
+                    }}
+                  >
+                    {t('accounting.fy.viewClosingJournal', 'View Closing Journal')}
+                  </button>
+                )}
               </p>
             </div>
           ) : loadingReadiness ? (
@@ -291,9 +331,14 @@ export const FinancialYearClosingModal: React.FC<FinancialYearClosingModalProps>
                         backgroundColor: '#fff7ed',
                       }}
                     >
-                      <h4 style={{ marginTop: 0, color: '#9a3412' }}>
-                        {t('accounting.fy.closingPreviewTitle', 'Closing Balance & Transfer Preview')}
-                      </h4>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <h4 style={{ marginTop: 0, marginBottom: 0, color: '#9a3412' }}>
+                          {t('accounting.fy.closingPreviewTitle', 'Closing Balance & Transfer Preview')}
+                        </h4>
+                        <span className="badge badge-draft">
+                          {t('accounting.fy.previewOnlyBadge', 'Preview Only — Not Yet Posted')}
+                        </span>
+                      </div>
                       <div
                         style={{
                           display: 'grid',

@@ -1,6 +1,7 @@
 package com.virtualca.dto.accounting;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -8,6 +9,8 @@ public class FinancialYearCloseResponse {
 
     private UUID financialYearId;
     private String financialYearName;
+    private LocalDate startDate;
+    private LocalDate endDate;
     private boolean closed;
     private OffsetDateTime closedAt;
     private UUID closedBy;
@@ -20,11 +23,16 @@ public class FinancialYearCloseResponse {
     private BigDecimal totalIncome;
     private BigDecimal totalExpense;
     private BigDecimal netProfitOrLoss;
+    private String notes;
 
     public UUID getFinancialYearId() { return financialYearId; }
     public void setFinancialYearId(UUID financialYearId) { this.financialYearId = financialYearId; }
     public String getFinancialYearName() { return financialYearName; }
     public void setFinancialYearName(String financialYearName) { this.financialYearName = financialYearName; }
+    public LocalDate getStartDate() { return startDate; }
+    public void setStartDate(LocalDate startDate) { this.startDate = startDate; }
+    public LocalDate getEndDate() { return endDate; }
+    public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
     public boolean isClosed() { return closed; }
     public void setClosed(boolean closed) { this.closed = closed; }
     public OffsetDateTime getClosedAt() { return closedAt; }
@@ -49,4 +57,6 @@ public class FinancialYearCloseResponse {
     public void setTotalExpense(BigDecimal totalExpense) { this.totalExpense = totalExpense; }
     public BigDecimal getNetProfitOrLoss() { return netProfitOrLoss; }
     public void setNetProfitOrLoss(BigDecimal netProfitOrLoss) { this.netProfitOrLoss = netProfitOrLoss; }
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
 }

@@ -642,6 +642,7 @@ export const Accounting: React.FC = () => {
             onReopenPeriod={handleReopenPeriod}
             onCreatePeriod={handleCreatePeriod}
             onFinancialYearClosed={loadInitialData}
+            onViewJournalEntry={() => setActiveTab('journals')}
           />
         )}
 

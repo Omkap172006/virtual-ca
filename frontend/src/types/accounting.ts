@@ -281,6 +281,8 @@ export interface FinancialYearClosingPreview {
 export interface FinancialYearCloseResult {
   financialYearId: string;
   financialYearName: string;
+  startDate?: string;
+  endDate?: string;
   closed: boolean;
   closedAt: string;
   closedBy: string;
@@ -293,6 +295,7 @@ export interface FinancialYearCloseResult {
   totalIncome: number;
   totalExpense: number;
   netProfitOrLoss: number;
+  notes?: string;
 }
 
 export interface Customer {

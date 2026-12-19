@@ -226,6 +226,15 @@ public class AccountingController {
                 orgId, fyId, request, principal.getId(), principal.getUsername()));
     }
 
+    @GetMapping("/financial-years/{id}/closing-summary")
+    @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
+    public ResponseEntity<FinancialYearCloseResponse> getFinancialYearClosingSummary(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID fyId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(fyClosingService.getClosingSummary(orgId, fyId));
+    }
+
     @GetMapping("/periods")
     @PreAuthorize("@orgSecurity.hasAccess(authentication, #orgId, #xOrgId)")
     public ResponseEntity<List<AccountingPeriodResponse>> getPeriods(

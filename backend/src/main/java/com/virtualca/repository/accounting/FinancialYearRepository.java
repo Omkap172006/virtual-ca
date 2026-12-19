@@ -20,6 +20,12 @@ public interface FinancialYearRepository extends JpaRepository<FinancialYear, UU
     Optional<FinancialYear> findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             UUID organizationId, LocalDate date1, LocalDate date2);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT f FROM FinancialYear f WHERE f.organizationId = :organizationId AND f.startDate <= :date AND f.endDate >= :date")
+    Optional<FinancialYear> findByOrganizationIdAndDateForShare(
+            @Param("organizationId") UUID organizationId,
+            @Param("date") LocalDate date);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT f FROM FinancialYear f WHERE f.id = :id AND f.organizationId = :organizationId")
     Optional<FinancialYear> findByIdAndOrganizationIdForUpdate(@Param("id") UUID id, @Param("organizationId") UUID organizationId);

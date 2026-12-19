@@ -18,6 +18,7 @@ import com.virtualca.repository.accounting.PeriodReopenLogRepository;
 import com.virtualca.service.AuditLogService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -370,18 +371,21 @@ public class AccountingPeriodService {
                 .collect(Collectors.toList());
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public void validatePeriodIsOpenForDate(UUID organizationId, LocalDate date) {
-        Optional<FinancialYear> fyOpt = fyRepository
-                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date);
+        boolean readOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        Optional<FinancialYear> fyOpt = readOnly
+                ? fyRepository.findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date)
+                : fyRepository.findByOrganizationIdAndDateForShare(organizationId, date);
         if (fyOpt.isPresent() && fyOpt.get().isClosed()) {
             throw new IllegalStateException("Accounting transaction date " + date +
                     " falls into a closed financial year: " + fyOpt.get().getName() +
                     ". Transactions are locked.");
         }
 
-        Optional<AccountingPeriod> periodOpt = periodRepository
-                .findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date);
+        Optional<AccountingPeriod> periodOpt = readOnly
+                ? periodRepository.findByOrganizationIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(organizationId, date, date)
+                : periodRepository.findByOrganizationIdAndDateForShare(organizationId, date);
         if (periodOpt.isPresent() && periodOpt.get().isClosed()) {
             throw new IllegalStateException("Accounting transaction date " + date +
                     " falls into a closed accounting period: " + periodOpt.get().getPeriodName() +

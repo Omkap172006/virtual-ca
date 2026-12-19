@@ -23,6 +23,7 @@ public class FinancialYearClosingService {
     private final AccountingPeriodRepository periodRepository;
     private final FinancialYearClosingRepository fyClosingRepository;
     private final ChartOfAccountRepository accountRepository;
+    private final JournalEntryRepository entryRepository;
     private final JournalEntryLineRepository lineRepository;
     private final PeriodCloseChecklistService checklistService;
     private final DoubleEntryAccountingEngine doubleEntryEngine;
@@ -32,6 +33,7 @@ public class FinancialYearClosingService {
                                        AccountingPeriodRepository periodRepository,
                                        FinancialYearClosingRepository fyClosingRepository,
                                        ChartOfAccountRepository accountRepository,
+                                       JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
                                        PeriodCloseChecklistService checklistService,
                                        DoubleEntryAccountingEngine doubleEntryEngine,
@@ -40,6 +42,7 @@ public class FinancialYearClosingService {
         this.periodRepository = periodRepository;
         this.fyClosingRepository = fyClosingRepository;
         this.accountRepository = accountRepository;
+        this.entryRepository = entryRepository;
         this.lineRepository = lineRepository;
         this.checklistService = checklistService;
         this.doubleEntryEngine = doubleEntryEngine;
@@ -191,6 +194,8 @@ public class FinancialYearClosingService {
         FinancialYearCloseResponse resp = new FinancialYearCloseResponse();
         resp.setFinancialYearId(fy.getId());
         resp.setFinancialYearName(fy.getName());
+        resp.setStartDate(fy.getStartDate());
+        resp.setEndDate(fy.getEndDate());
         resp.setClosed(true);
         resp.setClosedAt(now);
         resp.setClosedBy(actorUserId);
@@ -203,6 +208,51 @@ public class FinancialYearClosingService {
         resp.setTotalIncome(preview.getTotalIncome());
         resp.setTotalExpense(preview.getTotalExpenses());
         resp.setNetProfitOrLoss(preview.getNetProfitOrLoss());
+        resp.setNotes(closingRecord.getNotes());
+        return resp;
+    }
+
+    @Transactional(readOnly = true)
+    public FinancialYearCloseResponse getClosingSummary(UUID organizationId, UUID financialYearId) {
+        FinancialYear fy = fyRepository.findById(financialYearId)
+                .filter(f -> f.getOrganizationId().equals(organizationId))
+                .orElseThrow(() -> new ResourceNotFoundException("Financial year not found with id: " + financialYearId));
+
+        FinancialYearClosing closing = fyClosingRepository
+                .findByOrganizationIdAndFinancialYearId(organizationId, financialYearId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No closing record found for financial year: " + fy.getName()));
+
+        ChartOfAccount reAccount = accountRepository.findById(closing.getRetainedEarningsAccountId())
+                .filter(a -> a.getOrganizationId().equals(organizationId))
+                .orElse(null);
+
+        String entryNumber = null;
+        if (closing.getClosingJournalEntryId() != null) {
+            entryNumber = entryRepository.findById(closing.getClosingJournalEntryId())
+                    .filter(j -> j.getOrganizationId().equals(organizationId))
+                    .map(JournalEntry::getEntryNumber)
+                    .orElse(null);
+        }
+
+        FinancialYearCloseResponse resp = new FinancialYearCloseResponse();
+        resp.setFinancialYearId(fy.getId());
+        resp.setFinancialYearName(fy.getName());
+        resp.setStartDate(fy.getStartDate());
+        resp.setEndDate(fy.getEndDate());
+        resp.setClosed(fy.isClosed());
+        resp.setClosedAt(closing.getClosedAt());
+        resp.setClosedBy(closing.getClosedBy());
+        resp.setRetainedEarningsAccountId(closing.getRetainedEarningsAccountId());
+        resp.setRetainedEarningsAccountCode(reAccount != null ? reAccount.getAccountCode() : null);
+        resp.setRetainedEarningsAccountName(reAccount != null ? reAccount.getAccountName() : null);
+        resp.setClosingJournalEntryId(closing.getClosingJournalEntryId());
+        resp.setClosingJournalEntryNumber(entryNumber);
+        resp.setClosingEntryPosted(closing.isClosingEntryPosted());
+        resp.setTotalIncome(closing.getTotalIncome());
+        resp.setTotalExpense(closing.getTotalExpense());
+        resp.setNetProfitOrLoss(closing.getNetProfitOrLoss());
+        resp.setNotes(closing.getNotes());
         return resp;
     }
 
@@ -414,8 +464,11 @@ public class FinancialYearClosingService {
         Map<UUID, ChartOfAccount> accountById = allAccounts.stream()
                 .collect(Collectors.toMap(ChartOfAccount::getId, a -> a));
 
-        List<Object[]> rows = lineRepository.summarizePostedDebitsAndCreditsByAccountBetween(
-                organizationId, fy.getStartDate(), fy.getEndDate());
+        List<Object[]> rows = fy.getClosingJournalEntryId() != null
+                ? lineRepository.summarizePostedDebitsAndCreditsByAccountBetweenExcluding(
+                        organizationId, fy.getStartDate(), fy.getEndDate(), fy.getClosingJournalEntryId())
+                : lineRepository.summarizePostedDebitsAndCreditsByAccountBetween(
+                        organizationId, fy.getStartDate(), fy.getEndDate());
 
         Map<UUID, BigDecimal[]> totalsByAccount = new HashMap<>();
         for (Object[] row : rows) {
