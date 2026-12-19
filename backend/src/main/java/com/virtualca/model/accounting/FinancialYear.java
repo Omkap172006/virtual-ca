@@ -33,6 +33,18 @@ public class FinancialYear {
     @Column(name = "is_closed", nullable = false)
     private boolean isClosed = false;
 
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
+
+    @Column(name = "closed_by")
+    private UUID closedBy;
+
+    @Column(name = "retained_earnings_account_id")
+    private UUID retainedEarningsAccountId;
+
+    @Column(name = "closing_journal_entry_id")
+    private UUID closingJournalEntryId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
@@ -95,6 +107,14 @@ public class FinancialYear {
     public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
     public boolean isClosed() { return isClosed; }
     public void setClosed(boolean closed) { isClosed = closed; }
+    public OffsetDateTime getClosedAt() { return closedAt; }
+    public void setClosedAt(OffsetDateTime closedAt) { this.closedAt = closedAt; }
+    public UUID getClosedBy() { return closedBy; }
+    public void setClosedBy(UUID closedBy) { this.closedBy = closedBy; }
+    public UUID getRetainedEarningsAccountId() { return retainedEarningsAccountId; }
+    public void setRetainedEarningsAccountId(UUID retainedEarningsAccountId) { this.retainedEarningsAccountId = retainedEarningsAccountId; }
+    public UUID getClosingJournalEntryId() { return closingJournalEntryId; }
+    public void setClosingJournalEntryId(UUID closingJournalEntryId) { this.closingJournalEntryId = closingJournalEntryId; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }

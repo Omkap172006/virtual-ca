@@ -27,6 +27,7 @@ public class AccountingController {
     private final IndustryTemplateService templateService;
     private final ChartOfAccountService coaService;
     private final AccountingPeriodService periodService;
+    private final FinancialYearClosingService fyClosingService;
     private final DoubleEntryAccountingEngine doubleEntryEngine;
     private final VoucherService voucherService;
     private final FinancialReportService reportService;
@@ -36,6 +37,7 @@ public class AccountingController {
     public AccountingController(IndustryTemplateService templateService,
                                 ChartOfAccountService coaService,
                                 AccountingPeriodService periodService,
+                                FinancialYearClosingService fyClosingService,
                                 DoubleEntryAccountingEngine doubleEntryEngine,
                                 VoucherService voucherService,
                                 FinancialReportService reportService,
@@ -44,6 +46,7 @@ public class AccountingController {
         this.templateService = templateService;
         this.coaService = coaService;
         this.periodService = periodService;
+        this.fyClosingService = fyClosingService;
         this.doubleEntryEngine = doubleEntryEngine;
         this.voucherService = voucherService;
         this.reportService = reportService;
@@ -187,6 +190,40 @@ public class AccountingController {
             @AuthenticationPrincipal UserPrincipal principal) {
         FinancialYearResponse resp = periodService.updateFinancialYear(orgId, fyId, request, principal.getId(), principal.getUsername());
         return ResponseEntity.ok(resp);
+    }
+
+    @GetMapping("/financial-years/{id}/closing-readiness")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FinancialYearClosingReadinessResponse> getFinancialYearClosingReadiness(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID fyId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(fyClosingService.getClosingReadiness(
+                orgId, fyId, principal.getId(), principal.getUsername()));
+    }
+
+    @GetMapping("/financial-years/{id}/closing-preview")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FinancialYearClosingPreviewResponse> getFinancialYearClosingPreview(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID fyId,
+            @RequestParam(value = "retainedEarningsAccountId", required = false) UUID retainedEarningsAccountId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId) {
+        return ResponseEntity.ok(fyClosingService.getClosingPreview(
+                orgId, fyId, retainedEarningsAccountId));
+    }
+
+    @PostMapping("/financial-years/{id}/close")
+    @PreAuthorize("@orgSecurity.hasRole(authentication, #orgId, #xOrgId, 'OWNER', 'ADMIN')")
+    public ResponseEntity<FinancialYearCloseResponse> closeFinancialYear(
+            @RequestParam("organizationId") UUID orgId,
+            @PathVariable("id") UUID fyId,
+            @RequestHeader(value = "X-Org-Id", required = false) UUID xOrgId,
+            @Valid @RequestBody FinancialYearCloseRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(fyClosingService.closeFinancialYear(
+                orgId, fyId, request, principal.getId(), principal.getUsername()));
     }
 
     @GetMapping("/periods")

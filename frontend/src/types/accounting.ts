@@ -196,7 +196,103 @@ export interface FinancialYear {
   startDate: string;
   endDate: string;
   isClosed: boolean;
+  closedAt?: string;
+  closedBy?: string;
+  retainedEarningsAccountId?: string;
+  closingJournalEntryId?: string;
   periods?: AccountingPeriod[];
+}
+
+export interface FinancialYearReadinessItem {
+  code: string;
+  title: string;
+  severity: 'BLOCKER' | 'WARNING';
+  status: 'PASS' | 'FAIL' | 'WARNING';
+  affectedCount: number;
+  details: string;
+  correctiveAction: string;
+}
+
+export interface EquityAccountOption {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  accountSubtype?: string;
+}
+
+export interface FinancialYearClosingReadiness {
+  financialYearId: string;
+  financialYearName: string;
+  startDate: string;
+  endDate: string;
+  alreadyClosed: boolean;
+  readyToClose: boolean;
+  totalPeriods: number;
+  closedPeriods: number;
+  openPeriods: number;
+  blockerCount: number;
+  warningCount: number;
+  suggestedRetainedEarningsAccountId?: string;
+  eligibleEquityAccounts: EquityAccountOption[];
+  items: FinancialYearReadinessItem[];
+}
+
+export interface ClosingAccountBalanceItem {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  debitTotal: number;
+  creditTotal: number;
+  netBalance: number;
+}
+
+export interface ClosingJournalLinePreview {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debitAmount: number;
+  creditAmount: number;
+  description: string;
+}
+
+export interface FinancialYearClosingPreview {
+  financialYearId: string;
+  financialYearName: string;
+  startDate: string;
+  endDate: string;
+  retainedEarningsAccountId: string;
+  retainedEarningsAccountCode: string;
+  retainedEarningsAccountName: string;
+  totalIncome: number;
+  totalExpenses: number;
+  netProfitOrLoss: number;
+  retainedEarningsTransferAmount: number;
+  transferDirection: 'CREDIT' | 'DEBIT' | 'NONE';
+  closingEntryRequired: boolean;
+  totalClosingDebit: number;
+  totalClosingCredit: number;
+  balanced: boolean;
+  incomeAccounts: ClosingAccountBalanceItem[];
+  expenseAccounts: ClosingAccountBalanceItem[];
+  journalLines: ClosingJournalLinePreview[];
+}
+
+export interface FinancialYearCloseResult {
+  financialYearId: string;
+  financialYearName: string;
+  closed: boolean;
+  closedAt: string;
+  closedBy: string;
+  retainedEarningsAccountId: string;
+  retainedEarningsAccountCode: string;
+  retainedEarningsAccountName: string;
+  closingJournalEntryId?: string;
+  closingJournalEntryNumber?: string;
+  closingEntryPosted: boolean;
+  totalIncome: number;
+  totalExpense: number;
+  netProfitOrLoss: number;
 }
 
 export interface Customer {

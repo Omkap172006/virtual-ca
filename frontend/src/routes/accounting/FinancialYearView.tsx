@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FinancialYear } from '../../types/accounting';
 import PeriodCloseChecklistPanel from './PeriodCloseChecklistPanel';
+import { FinancialYearClosingModal } from './FinancialYearClosingModal';
 
 interface FinancialYearViewProps {
   financialYears: FinancialYear[];
@@ -10,6 +11,7 @@ interface FinancialYearViewProps {
   onClosePeriod: (periodId: string) => Promise<void>;
   onReopenPeriod: (periodId: string, reason: string) => Promise<void>;
   onCreatePeriod?: (req: Record<string, unknown>) => Promise<void>;
+  onFinancialYearClosed?: () => Promise<void>;
 }
 
 interface PeriodActionTarget {
@@ -26,6 +28,7 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
   onClosePeriod,
   onReopenPeriod,
   onCreatePeriod,
+  onFinancialYearClosed,
 }) => {
   const { t } = useTranslation();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -52,6 +55,7 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [yearEndCloseTarget, setYearEndCloseTarget] = useState<FinancialYear | null>(null);
 
   const handleConfirmClose = async () => {
     if (!closeTarget) return;
@@ -233,6 +237,20 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
                     ? t('accounting.fy.closed', 'Fiscal Year Closed')
                     : t('accounting.fy.open', 'Fiscal Year Open')}
                 </span>
+                {fy.isClosed && fy.closingJournalEntryId && (
+                  <span className="text-xs text-muted ml-2">
+                    {t('accounting.fy.closingJournalRef', 'Closing Journal')}: {fy.closingJournalEntryId}
+                  </span>
+                )}
+                {!fy.isClosed && (
+                  <button
+                    className="btn btn-sm btn-primary ml-2"
+                    style={{ backgroundColor: '#FF6600', borderColor: '#FF6600' }}
+                    onClick={() => setYearEndCloseTarget(fy)}
+                  >
+                    {t('accounting.fy.yearEndCloseBtn', 'Year-End Close')}
+                  </button>
+                )}
                 {onCreatePeriod && !fy.isClosed && (
                   <button
                     className="btn btn-outline btn-xs ml-2"
@@ -589,6 +607,18 @@ export const FinancialYearView: React.FC<FinancialYearViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {yearEndCloseTarget && (
+        <FinancialYearClosingModal
+          financialYear={yearEndCloseTarget}
+          onClose={() => setYearEndCloseTarget(null)}
+          onClosedSuccess={async () => {
+            if (onFinancialYearClosed) {
+              await onFinancialYearClosed();
+            }
+          }}
+        />
       )}
 
       <PeriodCloseChecklistPanel financialYears={financialYears} />

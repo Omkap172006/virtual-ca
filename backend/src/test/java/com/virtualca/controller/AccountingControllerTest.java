@@ -45,6 +45,9 @@ class AccountingControllerTest {
     private AccountingPeriodService periodService;
 
     @MockBean
+    private FinancialYearClosingService fyClosingService;
+
+    @MockBean
     private DoubleEntryAccountingEngine accountingEngine;
 
     @MockBean

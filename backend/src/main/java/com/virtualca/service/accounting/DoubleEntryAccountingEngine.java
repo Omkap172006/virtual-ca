@@ -9,6 +9,7 @@ import com.virtualca.repository.hr.ExpenseAccountingRecordRepository;
 import com.virtualca.repository.hr.PayrollAccountingRecordRepository;
 import com.virtualca.repository.accounting.BankTransactionMatchRepository;
 import com.virtualca.repository.accounting.ChartOfAccountRepository;
+import com.virtualca.repository.accounting.FinancialYearClosingRepository;
 import com.virtualca.repository.accounting.FixedAssetDepreciationScheduleRepository;
 import com.virtualca.repository.accounting.FixedAssetDisposalRepository;
 import com.virtualca.repository.accounting.FixedAssetRepository;
@@ -54,6 +55,9 @@ public class DoubleEntryAccountingEngine {
 
     @Autowired(required = false)
     private ExpenseAccountingRecordRepository expenseAccountingRecordRepository;
+
+    @Autowired(required = false)
+    private FinancialYearClosingRepository fyClosingRepository;
 
     public DoubleEntryAccountingEngine(JournalEntryRepository entryRepository,
                                        JournalEntryLineRepository lineRepository,
@@ -158,6 +162,90 @@ public class DoubleEntryAccountingEngine {
                     "Created draft journal entry " + saved.getEntryNumber());
         }
 
+        return mapToResponse(saved, accountsMap);
+    }
+
+    /**
+     * Controlled posting path used exclusively by FinancialYearClosingService after all periods in the
+     * financial year are verified closed and the FinancialYear row is locked FOR UPDATE.
+     */
+    @Transactional
+    public JournalEntryResponse postSystemYearEndClosingEntry(UUID organizationId,
+                                                              UUID financialYearId,
+                                                              UUID finalPeriodId,
+                                                              LocalDate entryDate,
+                                                              String referenceNumber,
+                                                              String description,
+                                                              List<JournalEntryLineRequest> lines,
+                                                              UUID actorUserId,
+                                                              String actorEmail) {
+        if (lines == null || lines.size() < 2) {
+            throw new IllegalArgumentException("Year-end closing journal requires at least two lines");
+        }
+        String entryNumber = generateNextEntryNumber(organizationId, entryDate);
+
+        JournalEntry entry = new JournalEntry();
+        entry.setOrganizationId(organizationId);
+        entry.setEntryNumber(entryNumber);
+        entry.setEntryDate(entryDate);
+        entry.setFinancialYearId(financialYearId);
+        entry.setFinancialPeriodId(finalPeriodId);
+        entry.setReferenceNumber(referenceNumber);
+        entry.setDescription(description);
+        entry.setCreatedByUserId(actorUserId);
+        entry.setStatus(JournalEntryStatus.POSTED);
+        entry.setPostingDate(OffsetDateTime.now());
+        entry.setPostedByUserId(actorUserId);
+
+        BigDecimal sumDebit = BigDecimal.ZERO;
+        BigDecimal sumCredit = BigDecimal.ZERO;
+        int debitCount = 0;
+        int creditCount = 0;
+
+        Map<UUID, ChartOfAccount> accountsMap = loadAndValidateAccounts(organizationId, lines);
+
+        int lineNum = 1;
+        for (JournalEntryLineRequest lineReq : lines) {
+            BigDecimal debit = sanitizeAmount(lineReq.getDebitAmount());
+            BigDecimal credit = sanitizeAmount(lineReq.getCreditAmount());
+
+            if (debit.compareTo(BigDecimal.ZERO) < 0 || credit.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Amounts cannot be negative on line " + lineNum);
+            }
+            if (debit.compareTo(BigDecimal.ZERO) == 0 && credit.compareTo(BigDecimal.ZERO) == 0) {
+                throw new IllegalArgumentException("Each line must have a non-zero debit or credit");
+            }
+            if (debit.compareTo(BigDecimal.ZERO) > 0 && credit.compareTo(BigDecimal.ZERO) > 0) {
+                throw new IllegalArgumentException("A single line cannot have both debit and credit amounts");
+            }
+
+            if (debit.compareTo(BigDecimal.ZERO) > 0) debitCount++;
+            if (credit.compareTo(BigDecimal.ZERO) > 0) creditCount++;
+
+            sumDebit = sumDebit.add(debit);
+            sumCredit = sumCredit.add(credit);
+
+            JournalEntryLine line = new JournalEntryLine();
+            line.setAccountId(lineReq.getAccountId());
+            line.setLineNumber(lineNum++);
+            line.setDebitAmount(debit);
+            line.setCreditAmount(credit);
+            line.setDescription(lineReq.getDescription());
+            entry.addLine(line);
+        }
+
+        if (debitCount == 0 || creditCount == 0) {
+            throw new IllegalArgumentException("Year-end closing journal requires at least one debit line and one credit line");
+        }
+        validateDoubleEntryBalance(sumDebit, sumCredit);
+
+        entry.setTotalDebit(sumDebit);
+        entry.setTotalCredit(sumCredit);
+        updateAccountBalances(entry, accountsMap, false);
+
+        JournalEntry saved = entryRepository.save(entry);
+        auditLogService.logEvent(organizationId, actorUserId, actorEmail, "JOURNAL_ENTRY_POSTED",
+                "Posted year-end closing journal entry " + saved.getEntryNumber() + " (Amount: " + saved.getTotalDebit() + ")");
         return mapToResponse(saved, accountsMap);
     }
 
@@ -376,6 +464,11 @@ public class DoubleEntryAccountingEngine {
                         organizationId, original.getId(), ExpenseAccountingStatus.POSTED)) {
             throw new IllegalStateException(
                     "Cannot reverse expense accrual journal entry directly; use the expense accrual reversal workflow");
+        }
+        if (fyClosingRepository != null
+                && fyClosingRepository.existsByOrganizationIdAndClosingJournalEntryId(organizationId, original.getId())) {
+            throw new IllegalStateException(
+                    "Cannot reverse a year-end closing journal entry directly; closed financial years are locked");
         }
 
         LocalDate reversalDate = LocalDate.now();

@@ -641,6 +641,7 @@ export const Accounting: React.FC = () => {
             onClosePeriod={handleClosePeriod}
             onReopenPeriod={handleReopenPeriod}
             onCreatePeriod={handleCreatePeriod}
+            onFinancialYearClosed={loadInitialData}
           />
         )}
 

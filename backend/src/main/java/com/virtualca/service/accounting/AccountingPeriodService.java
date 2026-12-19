@@ -117,8 +117,13 @@ public class AccountingPeriodService {
                     .map(p -> new FinancialYearResponse.PeriodItem(
                             p.getId(), p.getPeriodNumber(), p.getPeriodName(), p.getStartDate(), p.getEndDate(), p.isClosed()))
                     .collect(Collectors.toList());
-            return new FinancialYearResponse(
+            FinancialYearResponse resp = new FinancialYearResponse(
                     fy.getId(), fy.getOrganizationId(), fy.getName(), fy.getStartDate(), fy.getEndDate(), fy.isClosed(), periodItems);
+            resp.setClosedAt(fy.getClosedAt());
+            resp.setClosedBy(fy.getClosedBy());
+            resp.setRetainedEarningsAccountId(fy.getRetainedEarningsAccountId());
+            resp.setClosingJournalEntryId(fy.getClosingJournalEntryId());
+            return resp;
         }).collect(Collectors.toList());
     }
 
