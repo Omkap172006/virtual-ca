@@ -38,6 +38,7 @@ import { BankAccountsView } from './accounting/BankAccountsView';
 import { FixedAssetsView } from './accounting/FixedAssetsView';
 import { CostCentresView } from './accounting/CostCentresView';
 import { CostCentreReportsView } from './accounting/CostCentreReportsView';
+import { ComparativeReportsView } from './accounting/ComparativeReportsView';
 
 export const Accounting: React.FC = () => {
   const { t } = useTranslation();
@@ -540,6 +541,12 @@ export const Accounting: React.FC = () => {
         >
           📊 {t('accounting.nav.costCentreReports', 'Cost Centre Reports')}
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'comparative-reports' ? 'active' : ''}`}
+          onClick={() => setActiveTab('comparative-reports')}
+        >
+          📈 {t('accounting.nav.comparativeReports', 'Comparative Reports')}
+        </button>
       </div>
 
       {/* Tab Panels */}
@@ -725,6 +732,10 @@ export const Accounting: React.FC = () => {
 
         {activeTab === 'cost-centre-reports' && activeOrgId && (
           <CostCentreReportsView financialYears={financialYears} currencySymbol={currencySymbol} />
+        )}
+
+        {activeTab === 'comparative-reports' && activeOrgId && (
+          <ComparativeReportsView financialYears={financialYears} currencySymbol={currencySymbol} />
         )}
       </div>
     </div>
