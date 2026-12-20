@@ -247,10 +247,11 @@ describe('GstEInvoiceView', () => {
     const generateButtons = screen.getAllByRole('button', { name: 'Generate IRN' });
     expect(generateButtons).toHaveLength(1);
 
-    // Generate IRN on d1
+    // Generate IRN on d1 and wait for refreshed table row to settle before opening Details
     fireEvent.click(generateButtons[0]);
     await waitFor(() => {
       expect(screen.getAllByText(/MOCK-IRN-12345/).length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: 'Cancel IRN' })).toBeInTheDocument();
     });
 
     // View details & history on d1

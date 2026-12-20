@@ -205,6 +205,7 @@ describe('TaxTdsView via Payroll', () => {
     await screen.findByText('Tax & TDS');
     fireEvent.click(screen.getByText('Tax & TDS'));
 
+    await screen.findByRole('option', { name: /EMP-001/ });
     fireEvent.change(screen.getByLabelText('Employee'), { target: { value: 'e1' } });
     await screen.findByRole('button', { name: 'Calculate TDS Estimate' });
     fireEvent.click(screen.getByRole('button', { name: 'Calculate TDS Estimate' }));
