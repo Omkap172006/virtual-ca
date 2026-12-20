@@ -391,7 +391,13 @@ public class AccountingController {
             @RequestBody(required = false) Map<String, String> payload,
             @AuthenticationPrincipal UserPrincipal principal) {
         String reason = payload != null ? payload.get("reason") : "Error correction";
-        JournalEntryResponse resp = doubleEntryEngine.reverseJournalEntry(orgId, entryId, reason, principal.getId(), principal.getUsername());
+        java.time.LocalDate reversalDate = null;
+        if (payload != null && payload.get("reversalDate") != null && !payload.get("reversalDate").isBlank()) {
+            reversalDate = java.time.LocalDate.parse(payload.get("reversalDate").trim());
+        }
+        JournalEntryResponse resp = reversalDate != null
+                ? doubleEntryEngine.reverseJournalEntry(orgId, entryId, reason, reversalDate, principal.getId(), principal.getUsername())
+                : doubleEntryEngine.reverseJournalEntry(orgId, entryId, reason, principal.getId(), principal.getUsername());
         return ResponseEntity.ok(resp);
     }
 

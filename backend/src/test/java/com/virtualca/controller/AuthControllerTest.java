@@ -10,6 +10,7 @@ import com.virtualca.exception.DuplicateEmailException;
 import com.virtualca.exception.GlobalExceptionHandler;
 import com.virtualca.security.JwtTokenProvider;
 import com.virtualca.service.AuthService;
+import com.virtualca.service.RefreshTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -41,6 +42,9 @@ class AuthControllerTest {
 
     @MockBean
     private AuthService authService;
+
+    @MockBean
+    private RefreshTokenService refreshTokenService;
 
     @MockBean
     private JwtTokenProvider jwtTokenProvider;

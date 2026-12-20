@@ -10,6 +10,7 @@ import com.virtualca.model.User;
 import com.virtualca.repository.OrganizationMemberRepository;
 import com.virtualca.repository.UserRepository;
 import com.virtualca.security.JwtTokenProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -26,15 +27,26 @@ public class AuthService {
     private final OrganizationMemberRepository organizationMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final RefreshTokenService refreshTokenService;
+
+    @Autowired
+    public AuthService(UserRepository userRepository,
+                       OrganizationMemberRepository organizationMemberRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtTokenProvider jwtTokenProvider,
+                       RefreshTokenService refreshTokenService) {
+        this.userRepository = userRepository;
+        this.organizationMemberRepository = organizationMemberRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.refreshTokenService = refreshTokenService;
+    }
 
     public AuthService(UserRepository userRepository,
                        OrganizationMemberRepository organizationMemberRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider) {
-        this.userRepository = userRepository;
-        this.organizationMemberRepository = organizationMemberRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.jwtTokenProvider = jwtTokenProvider;
+        this(userRepository, organizationMemberRepository, passwordEncoder, jwtTokenProvider, null);
     }
 
     @Transactional
@@ -57,17 +69,22 @@ public class AuthService {
         User savedUser = userRepository.save(user);
 
         String token = jwtTokenProvider.generateToken(savedUser.getId(), savedUser.getEmail());
+        String refresh = refreshTokenService != null
+                ? refreshTokenService.issueNewFamily(savedUser.getId()).rawToken()
+                : null;
         UserResponse userResponse = mapToUserResponse(savedUser);
 
         return AuthResponse.builder()
                 .token(token)
+                .refreshToken(refresh)
+                .expiresIn(jwtTokenProvider.getExpirationMs() / 1000)
                 .type("Bearer")
                 .user(userResponse)
                 .organizationIds(Collections.emptyList())
                 .build();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.getEmail().toLowerCase().trim();
 
@@ -79,6 +96,9 @@ public class AuthService {
         }
 
         String token = jwtTokenProvider.generateToken(user.getId(), user.getEmail());
+        String refresh = refreshTokenService != null
+                ? refreshTokenService.issueNewFamily(user.getId()).rawToken()
+                : null;
         UserResponse userResponse = mapToUserResponse(user);
 
         List<UUID> orgIds = organizationMemberRepository.findByUserId(user.getId())
@@ -88,10 +108,54 @@ public class AuthService {
 
         return AuthResponse.builder()
                 .token(token)
+                .refreshToken(refresh)
+                .expiresIn(jwtTokenProvider.getExpirationMs() / 1000)
                 .type("Bearer")
                 .user(userResponse)
                 .organizationIds(orgIds)
                 .build();
+    }
+
+    @Transactional(noRollbackFor = BadCredentialsException.class)
+    public AuthResponse refresh(String rawRefreshToken) {
+        if (refreshTokenService == null) {
+            throw new IllegalStateException("Refresh token service is not configured");
+        }
+        RefreshTokenService.IssuedRefreshToken rotated = refreshTokenService.rotate(rawRefreshToken);
+        User user = userRepository.findById(rotated.userId())
+                .orElseThrow(() -> new BadCredentialsException("User not found"));
+        if (!user.isActive()) {
+            throw new BadCredentialsException("User account is inactive");
+        }
+        String accessToken = jwtTokenProvider.generateToken(user.getId(), user.getEmail());
+        List<UUID> orgIds = organizationMemberRepository.findByUserId(user.getId())
+                .stream()
+                .map(OrganizationMember::getOrganizationId)
+                .toList();
+
+        return AuthResponse.builder()
+                .token(accessToken)
+                .refreshToken(rotated.rawToken())
+                .expiresIn(jwtTokenProvider.getExpirationMs() / 1000)
+                .type("Bearer")
+                .user(mapToUserResponse(user))
+                .organizationIds(orgIds)
+                .build();
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        if (refreshTokenService != null && rawRefreshToken != null && !rawRefreshToken.isBlank()) {
+            refreshTokenService.revoke(rawRefreshToken, "LOGOUT");
+        }
+    }
+
+    @Transactional
+    public int logoutAll(UUID userId) {
+        if (refreshTokenService == null) {
+            return 0;
+        }
+        return refreshTokenService.revokeAllForUser(userId, "LOGOUT_ALL");
     }
 
     @Transactional(readOnly = true)

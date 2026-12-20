@@ -433,6 +433,13 @@ public class DoubleEntryAccountingEngine {
     @Transactional
     public JournalEntryResponse reverseJournalEntry(UUID organizationId, UUID entryId, String reversalReason,
                                                     UUID actorUserId, String actorEmail) {
+        return reverseJournalEntry(organizationId, entryId, reversalReason, null, actorUserId, actorEmail);
+    }
+
+    @Transactional
+    public JournalEntryResponse reverseJournalEntry(UUID organizationId, UUID entryId, String reversalReason,
+                                                    LocalDate requestedReversalDate,
+                                                    UUID actorUserId, String actorEmail) {
         JournalEntry original = entryRepository.findByIdAndOrganizationIdForUpdate(entryId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal entry not found with id: " + entryId));
 
@@ -484,7 +491,7 @@ public class DoubleEntryAccountingEngine {
                     "Cannot reverse a year-end closing journal entry directly; closed financial years are locked");
         }
 
-        LocalDate reversalDate = LocalDate.now();
+        LocalDate reversalDate = requestedReversalDate != null ? requestedReversalDate : LocalDate.now();
         periodService.validatePeriodIsOpenForDate(organizationId, reversalDate);
         UUID periodId = periodService.findPeriodIdForDate(organizationId, reversalDate).orElse(null);
         UUID fyId = periodService.findFinancialYearIdForDate(organizationId, reversalDate).orElse(null);
