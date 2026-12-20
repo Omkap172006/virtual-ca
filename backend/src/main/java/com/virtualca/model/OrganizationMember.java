@@ -23,6 +23,9 @@ public class OrganizationMember {
     @Column(nullable = false, length = 50)
     private String role = "OWNER";
 
+    @Column(name = "custom_role_id")
+    private UUID customRoleId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
@@ -108,6 +111,14 @@ public class OrganizationMember {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public UUID getCustomRoleId() {
+        return customRoleId;
+    }
+
+    public void setCustomRoleId(UUID customRoleId) {
+        this.customRoleId = customRoleId;
     }
 
     public OffsetDateTime getCreatedAt() {
