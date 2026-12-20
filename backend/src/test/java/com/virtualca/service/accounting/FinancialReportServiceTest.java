@@ -13,8 +13,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 
 class FinancialReportServiceTest {
@@ -127,6 +126,10 @@ class FinancialReportServiceTest {
                 .thenReturn(Collections.emptyList());
         when(entryRepository.findPostedEntriesForPeriod(orgId, startDate, endDate))
                 .thenReturn(List.of(sale, exp));
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), isNull(), eq(startDate.minusDays(1)), anyBoolean()))
+                .thenReturn(Collections.emptyList());
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), eq(startDate), eq(endDate), anyBoolean()))
+                .thenReturn(aggRows(sale, exp));
 
         TrialBalanceResponse tb = reportService.getTrialBalance(orgId, startDate, endDate, null, null, true);
 
@@ -177,6 +180,8 @@ class FinancialReportServiceTest {
         ));
 
         when(entryRepository.findPostedEntriesForPeriod(orgId, start, end)).thenReturn(List.of(je));
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), eq(start), eq(end), anyBoolean()))
+                .thenReturn(aggRows(je));
 
         ProfitLossResponse pnl = reportService.getProfitAndLoss(orgId, start, end);
 
@@ -252,6 +257,12 @@ class FinancialReportServiceTest {
                 .thenReturn(List.of(priorJe));
         when(entryRepository.findPostedEntriesForPeriod(orgId, LocalDate.of(2026, 4, 1), asOfDate))
                 .thenReturn(List.of(curJe));
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), isNull(), eq(asOfDate), anyBoolean()))
+                .thenReturn(aggRows(priorJe, curJe));
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), isNull(), eq(LocalDate.of(2026, 3, 31)), anyBoolean()))
+                .thenReturn(aggRows(priorJe));
+        when(lineRepository.aggregatePostedByAccount(eq(orgId), eq(LocalDate.of(2026, 4, 1)), eq(asOfDate), anyBoolean()))
+                .thenReturn(aggRows(curJe));
 
         BalanceSheetResponse bs = reportService.getBalanceSheet(orgId, asOfDate);
 
@@ -316,6 +327,10 @@ class FinancialReportServiceTest {
 
         when(entryRepository.findPostedEntriesForPeriod(orgId, start, end))
                 .thenReturn(List.of(opEntry, invEntry, finEntry));
+        when(lineRepository.aggregatePostedByAccountIdsUpTo(eq(orgId), any(), eq(start.minusDays(1))))
+                .thenReturn(Collections.emptyList());
+        when(lineRepository.aggregatePostedByAccountIdsUpTo(eq(orgId), any(), eq(end)))
+                .thenReturn(aggRows(opEntry, invEntry, finEntry));
 
         // GL mock for cash account
         JournalEntryLine glLine1 = createLine(cashId, new BigDecimal("7000.0000"), BigDecimal.ZERO);
@@ -381,5 +396,19 @@ class FinancialReportServiceTest {
         assertEquals(new BigDecimal("30000.00"), summary.getCashAndBankBalance());
         assertEquals(new BigDecimal("12000.00"), summary.getAccountsReceivable());
         assertEquals(new BigDecimal("8000.00"), summary.getAccountsPayable());
+    }
+
+    private List<Object[]> aggRows(JournalEntry... entries) {
+        Map<UUID, BigDecimal[]> m = new LinkedHashMap<>();
+        for (JournalEntry je : entries) {
+            for (JournalEntryLine l : je.getLines()) {
+                BigDecimal[] d = m.computeIfAbsent(l.getAccountId(), k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                d[0] = d[0].add(l.getDebitAmount() != null ? l.getDebitAmount() : BigDecimal.ZERO);
+                d[1] = d[1].add(l.getCreditAmount() != null ? l.getCreditAmount() : BigDecimal.ZERO);
+            }
+        }
+        return m.entrySet().stream()
+                .map(en -> new Object[]{en.getKey(), en.getValue()[0], en.getValue()[1]})
+                .toList();
     }
 }

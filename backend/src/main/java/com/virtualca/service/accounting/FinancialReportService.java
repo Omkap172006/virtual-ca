@@ -199,29 +199,26 @@ public class FinancialReportService {
 
         List<ChartOfAccount> accounts = accountRepository.findByOrganizationIdOrderByAccountCodeAsc(organizationId);
 
-        // Fetch all posted lines up to the end date
-        List<JournalEntry> priorEntries = (start != null)
-                ? entryRepository.findPostedEntriesForPeriod(organizationId, null, start.minusDays(1))
-                : Collections.emptyList();
-        List<JournalEntry> periodEntries = entryRepository.findPostedEntriesForPeriod(organizationId, start, end);
+        // SQL GROUP BY aggregation replaces full JournalEntry + LAZY lines graph loading
+        Map<UUID, BigDecimal[]> priorAgg = (start != null)
+                ? toDebitCreditMap(lineRepository.aggregatePostedByAccount(organizationId, null, start.minusDays(1), false))
+                : Collections.emptyMap();
+        Map<UUID, BigDecimal[]> periodAgg = toDebitCreditMap(
+                lineRepository.aggregatePostedByAccount(organizationId, start, end, false));
 
         Map<UUID, BigDecimal> priorDebits = new HashMap<>();
         Map<UUID, BigDecimal> priorCredits = new HashMap<>();
-        for (JournalEntry je : priorEntries) {
-            for (JournalEntryLine l : je.getLines()) {
-                priorDebits.merge(l.getAccountId(), l.getDebitAmount() != null ? l.getDebitAmount() : BigDecimal.ZERO, BigDecimal::add);
-                priorCredits.merge(l.getAccountId(), l.getCreditAmount() != null ? l.getCreditAmount() : BigDecimal.ZERO, BigDecimal::add);
-            }
-        }
+        priorAgg.forEach((accId, drCr) -> {
+            priorDebits.put(accId, drCr[0]);
+            priorCredits.put(accId, drCr[1]);
+        });
 
         Map<UUID, BigDecimal> periodDebits = new HashMap<>();
         Map<UUID, BigDecimal> periodCredits = new HashMap<>();
-        for (JournalEntry je : periodEntries) {
-            for (JournalEntryLine l : je.getLines()) {
-                periodDebits.merge(l.getAccountId(), l.getDebitAmount() != null ? l.getDebitAmount() : BigDecimal.ZERO, BigDecimal::add);
-                periodCredits.merge(l.getAccountId(), l.getCreditAmount() != null ? l.getCreditAmount() : BigDecimal.ZERO, BigDecimal::add);
-            }
-        }
+        periodAgg.forEach((accId, drCr) -> {
+            periodDebits.put(accId, drCr[0]);
+            periodCredits.put(accId, drCr[1]);
+        });
 
         BigDecimal totalOpeningDebit = BigDecimal.ZERO;
         BigDecimal totalOpeningCredit = BigDecimal.ZERO;
@@ -367,32 +364,29 @@ public class FinancialReportService {
         Map<UUID, ChartOfAccount> accounts = accountRepository.findByOrganizationIdOrderByAccountCodeAsc(organizationId).stream()
                 .collect(Collectors.toMap(ChartOfAccount::getId, a -> a));
 
-        List<JournalEntry> postedEntries = entryRepository.findPostedEntriesForPeriod(organizationId, start, end);
+        // SQL GROUP BY aggregation excluding year-end closing journals from operating P&L
+        Map<UUID, BigDecimal[]> currentAgg = toDebitCreditMap(
+                lineRepository.aggregatePostedByAccount(organizationId, start, end, true));
         Map<UUID, BigDecimal> netActivity = new HashMap<>();
-        for (JournalEntry entry : postedEntries) {
-            for (JournalEntryLine line : entry.getLines()) {
-                ChartOfAccount acc = accounts.get(line.getAccountId());
-                if (acc != null && isIncomeOrExpense(acc.getAccountType())) {
-                    BigDecimal delta = line.getDebitAmount().subtract(line.getCreditAmount());
-                    netActivity.merge(line.getAccountId(), delta, BigDecimal::add);
-                }
+        currentAgg.forEach((accId, drCr) -> {
+            ChartOfAccount acc = accounts.get(accId);
+            if (acc != null && isIncomeOrExpense(acc.getAccountType())) {
+                netActivity.put(accId, drCr[0].subtract(drCr[1]));
             }
-        }
+        });
 
         // Comparison period net activity if requested
         Map<UUID, BigDecimal> compActivity = new HashMap<>();
         boolean hasComp = compStartDate != null && compEndDate != null;
         if (hasComp) {
-            List<JournalEntry> compEntries = entryRepository.findPostedEntriesForPeriod(organizationId, compStartDate, compEndDate);
-            for (JournalEntry entry : compEntries) {
-                for (JournalEntryLine line : entry.getLines()) {
-                    ChartOfAccount acc = accounts.get(line.getAccountId());
-                    if (acc != null && isIncomeOrExpense(acc.getAccountType())) {
-                        BigDecimal delta = line.getDebitAmount().subtract(line.getCreditAmount());
-                        compActivity.merge(line.getAccountId(), delta, BigDecimal::add);
-                    }
+            Map<UUID, BigDecimal[]> compAgg = toDebitCreditMap(
+                    lineRepository.aggregatePostedByAccount(organizationId, compStartDate, compEndDate, true));
+            compAgg.forEach((accId, drCr) -> {
+                ChartOfAccount acc = accounts.get(accId);
+                if (acc != null && isIncomeOrExpense(acc.getAccountType())) {
+                    compActivity.put(accId, drCr[0].subtract(drCr[1]));
                 }
-            }
+            });
         }
 
         ProfitLossResponse response = new ProfitLossResponse();
@@ -533,16 +527,16 @@ public class FinancialReportService {
         LocalDate fyStartDate = resolveFiscalYearStartDate(organizationId, scope.financialYearId(), effectiveDate);
 
         List<ChartOfAccount> accounts = accountRepository.findByOrganizationIdOrderByAccountCodeAsc(organizationId);
-        List<JournalEntry> postedEntries = entryRepository.findPostedEntriesForPeriod(organizationId, null, effectiveDate);
+        // SQL GROUP BY including closing journals so closed-FY transfers remain in Equity and unclosed P&L nets to zero
+        Map<UUID, BigDecimal[]> aggMap = toDebitCreditMap(
+                lineRepository.aggregatePostedByAccount(organizationId, null, effectiveDate, false));
 
         Map<UUID, BigDecimal> totalDebits = new HashMap<>();
         Map<UUID, BigDecimal> totalCredits = new HashMap<>();
-        for (JournalEntry entry : postedEntries) {
-            for (JournalEntryLine line : entry.getLines()) {
-                totalDebits.merge(line.getAccountId(), line.getDebitAmount() != null ? line.getDebitAmount() : BigDecimal.ZERO, BigDecimal::add);
-                totalCredits.merge(line.getAccountId(), line.getCreditAmount() != null ? line.getCreditAmount() : BigDecimal.ZERO, BigDecimal::add);
-            }
-        }
+        aggMap.forEach((accId, drCr) -> {
+            totalDebits.put(accId, drCr[0]);
+            totalCredits.put(accId, drCr[1]);
+        });
 
         BalanceSheetResponse response = new BalanceSheetResponse();
         response.setAsOfDate(effectiveDate);
@@ -610,19 +604,18 @@ public class FinancialReportService {
             }
         }
 
-        // Cumulative net income from inception up to effectiveDate
-        ProfitLossResponse allTimePnl = getProfitAndLoss(organizationId, null, effectiveDate);
-        BigDecimal allTimeNetProfit = allTimePnl != null ? allTimePnl.getNetProfit() : BigDecimal.ZERO;
+        // Unclosed cumulative net income from inception up to effectiveDate (includes closing journals so
+        // closed financial years transferred to Retained Earnings equity are NOT double-counted)
+        BigDecimal allTimeNetProfit = computeNetProfitFromAgg(accounts, aggMap);
 
         BigDecimal priorRetainedEarnings = allTimeNetProfit;
         BigDecimal currentPeriodProfit = BigDecimal.ZERO;
 
         if (fyStartDate != null && !effectiveDate.isBefore(fyStartDate)) {
-            ProfitLossResponse curPnl = getProfitAndLoss(organizationId, fyStartDate, effectiveDate);
-            if (curPnl != null) {
-                currentPeriodProfit = curPnl.getNetProfit();
-                priorRetainedEarnings = allTimeNetProfit.subtract(currentPeriodProfit);
-            }
+            Map<UUID, BigDecimal[]> curAgg = toDebitCreditMap(
+                    lineRepository.aggregatePostedByAccount(organizationId, fyStartDate, effectiveDate, false));
+            currentPeriodProfit = computeNetProfitFromAgg(accounts, curAgg);
+            priorRetainedEarnings = allTimeNetProfit.subtract(currentPeriodProfit);
         }
 
         BigDecimal totalEquity = capitalEquityTotal.add(allTimeNetProfit);
@@ -681,13 +674,26 @@ public class FinancialReportService {
                 .toList();
         Set<UUID> cashAccountIds = cashAccounts.stream().map(ChartOfAccount::getId).collect(Collectors.toSet());
 
-        // Opening cash from General Ledger balances
+        // Opening & closing cash in 2 batch SQL GROUP BY queries instead of looping getGeneralLedger per cash account
         BigDecimal openingCash = BigDecimal.ZERO;
         BigDecimal ledgerClosingCash = BigDecimal.ZERO;
-        for (ChartOfAccount ca : cashAccounts) {
-            GeneralLedgerResponse gl = getGeneralLedger(organizationId, ca.getId(), start, end);
-            openingCash = openingCash.add(gl.getOpeningBalance());
-            ledgerClosingCash = ledgerClosingCash.add(gl.getClosingBalance());
+        if (!cashAccountIds.isEmpty()) {
+            Map<UUID, BigDecimal[]> openAgg = (start != null)
+                    ? toDebitCreditMap(lineRepository.aggregatePostedByAccountIdsUpTo(organizationId, cashAccountIds, start.minusDays(1)))
+                    : Collections.emptyMap();
+            Map<UUID, BigDecimal[]> closeAgg = toDebitCreditMap(
+                    lineRepository.aggregatePostedByAccountIdsUpTo(organizationId, cashAccountIds, end));
+            for (ChartOfAccount ca : cashAccounts) {
+                BigDecimal initBal = ca.getOpeningBalance() != null ? ca.getOpeningBalance() : BigDecimal.ZERO;
+                BigDecimal[] oDrCr = openAgg.getOrDefault(ca.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                BigDecimal[] cDrCr = closeAgg.getOrDefault(ca.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                BigDecimal oDelta = (ca.getNormalBalance() == NormalBalance.DEBIT)
+                        ? oDrCr[0].subtract(oDrCr[1]) : oDrCr[1].subtract(oDrCr[0]);
+                BigDecimal cDelta = (ca.getNormalBalance() == NormalBalance.DEBIT)
+                        ? cDrCr[0].subtract(cDrCr[1]) : cDrCr[1].subtract(cDrCr[0]);
+                openingCash = openingCash.add(initBal.add(oDelta));
+                ledgerClosingCash = ledgerClosingCash.add(initBal.add(cDelta));
+            }
         }
 
         List<JournalEntry> postedEntries = entryRepository.findPostedEntriesForPeriod(organizationId, start, end);
@@ -1081,5 +1087,32 @@ public class FinancialReportService {
         String code = acc.getAccountCode() != null ? acc.getAccountCode() : "";
         return subtype.contains("LONG_TERM") || subtype.contains("LOAN") || subtype.contains("CAPITAL") ||
                subtype.contains("DIVIDEND") || code.startsWith("25") || code.startsWith("3");
+    }
+
+    private Map<UUID, BigDecimal[]> toDebitCreditMap(List<Object[]> rows) {
+        Map<UUID, BigDecimal[]> map = new HashMap<>();
+        if (rows == null) return map;
+        for (Object[] row : rows) {
+            UUID accId = (UUID) row[0];
+            BigDecimal dr = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+            BigDecimal cr = row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO;
+            map.put(accId, new BigDecimal[]{dr, cr});
+        }
+        return map;
+    }
+
+    private BigDecimal computeNetProfitFromAgg(List<ChartOfAccount> accounts, Map<UUID, BigDecimal[]> aggMap) {
+        BigDecimal income = BigDecimal.ZERO;
+        BigDecimal expenses = BigDecimal.ZERO;
+        for (ChartOfAccount acc : accounts) {
+            BigDecimal[] drCr = aggMap.get(acc.getId());
+            if (drCr == null) continue;
+            if (acc.getAccountType() == AccountType.REVENUE || acc.getAccountType() == AccountType.INCOME) {
+                income = income.add(drCr[1].subtract(drCr[0]));
+            } else if (acc.getAccountType() == AccountType.EXPENSE) {
+                expenses = expenses.add(drCr[0].subtract(drCr[1]));
+            }
+        }
+        return income.subtract(expenses).setScale(4, RoundingMode.HALF_UP);
     }
 }

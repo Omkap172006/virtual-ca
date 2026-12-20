@@ -695,6 +695,22 @@ class AccountingEngineTest {
 
         List<JournalEntry> postedList = List.of(je1, je2);
         when(journalRepository.findPostedEntriesForPeriod(eq(orgId), any(), any())).thenReturn(postedList);
+        when(journalLineRepository.aggregatePostedByAccount(eq(orgId), any(), any(), anyBoolean()))
+                .thenAnswer(inv -> {
+                    LocalDate s = inv.getArgument(1);
+                    LocalDate e = inv.getArgument(2);
+                    java.util.Map<UUID, BigDecimal[]> m = new java.util.LinkedHashMap<>();
+                    for (JournalEntry je : postedList) {
+                        if ((s == null || !je.getEntryDate().isBefore(s)) && (e == null || !je.getEntryDate().isAfter(e))) {
+                            for (JournalEntryLine l : je.getLines()) {
+                                BigDecimal[] d = m.computeIfAbsent(l.getAccountId(), k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                                d[0] = d[0].add(l.getDebitAmount() != null ? l.getDebitAmount() : BigDecimal.ZERO);
+                                d[1] = d[1].add(l.getCreditAmount() != null ? l.getCreditAmount() : BigDecimal.ZERO);
+                            }
+                        }
+                    }
+                    return m.entrySet().stream().map(en -> new Object[]{en.getKey(), en.getValue()[0], en.getValue()[1]}).toList();
+                });
 
         // 1. Trial Balance test
         // Cash: 10000 (op) + 5000 (dr) - 1000 (cr) = 14000 Dr

@@ -108,6 +108,51 @@ public interface JournalEntryLineRepository
     @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
            "FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND (CAST(:startDate AS date) IS NULL OR j.entryDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR j.entryDate <= :endDate) " +
+           "AND (:excludeClosing = false OR NOT EXISTS (" +
+           "    SELECT 1 FROM FinancialYear fy " +
+           "    WHERE fy.organizationId = :orgId AND fy.closingJournalEntryId = j.id)) " +
+           "GROUP BY l.accountId")
+    List<Object[]> aggregatePostedByAccount(
+            @Param("orgId") UUID orgId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("excludeClosing") boolean excludeClosing);
+
+    @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND l.accountId IN :accountIds " +
+           "AND (CAST(:endDate AS date) IS NULL OR j.entryDate <= :endDate) " +
+           "GROUP BY l.accountId")
+    List<Object[]> aggregatePostedByAccountIdsUpTo(
+            @Param("orgId") UUID orgId,
+            @Param("accountIds") Collection<UUID> accountIds,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT l.costCentreId, l.accountId, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND (CAST(:startDate AS date) IS NULL OR j.entryDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR j.entryDate <= :endDate) " +
+           "AND (:unallocatedOnly = false OR l.costCentreId IS NULL) " +
+           "AND (:costCentreId IS NULL OR l.costCentreId = :costCentreId) " +
+           "AND (:excludeClosing = false OR NOT EXISTS (" +
+           "    SELECT 1 FROM FinancialYear fy " +
+           "    WHERE fy.organizationId = :orgId AND fy.closingJournalEntryId = j.id)) " +
+           "GROUP BY l.costCentreId, l.accountId")
+    List<Object[]> aggregatePostedByCostCentreAndAccount(
+            @Param("orgId") UUID orgId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("costCentreId") UUID costCentreId,
+            @Param("unallocatedOnly") boolean unallocatedOnly,
+            @Param("excludeClosing") boolean excludeClosing);
+
+    @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
            "AND j.entryDate BETWEEN :startDate AND :endDate " +
            "AND (:excludedEntryId IS NULL OR j.id <> :excludedEntryId) " +
            "GROUP BY l.accountId")
