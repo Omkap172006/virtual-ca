@@ -325,8 +325,12 @@ class FinancialReportServiceTest {
                 createLine(loanId, BigDecimal.ZERO, new BigDecimal("5000.0000"))
         ));
 
-        when(entryRepository.findPostedEntriesForPeriod(orgId, start, end))
-                .thenReturn(List.of(opEntry, invEntry, finEntry));
+        when(lineRepository.aggregateCashFlowContraByAccount(eq(orgId), any(), eq(start), eq(end)))
+                .thenReturn(List.of(
+                        new Object[]{salesId, new BigDecimal("7000.0000")},
+                        new Object[]{machineryId, new BigDecimal("-4000.0000")},
+                        new Object[]{loanId, new BigDecimal("5000.0000")}
+                ));
         when(lineRepository.aggregatePostedByAccountIdsUpTo(eq(orgId), any(), eq(start.minusDays(1))))
                 .thenReturn(Collections.emptyList());
         when(lineRepository.aggregatePostedByAccountIdsUpTo(eq(orgId), any(), eq(end)))

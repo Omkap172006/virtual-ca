@@ -336,18 +336,76 @@ public class ComparativeFinancialReportService {
     public byte[] exportComparativeProfitLossCsv(ComparativeProfitLossResponse r) {
         StringBuilder sb = new StringBuilder();
         sb.append("Account Code,Account Name,Type,Current,Comparison,Variance,Variance %,Favorability\n");
+        appendMetricCsvRow(sb, "", "Total Income", "SUMMARY", r.getTotalIncome());
+        appendMetricCsvRow(sb, "", "Total Expenses", "SUMMARY", r.getTotalExpenses());
+        appendMetricCsvRow(sb, "", "Net Profit / (Loss)", "SUMMARY", r.getNetProfit());
         for (var row : r.getAccountRows()) {
-            VarianceMetric m = row.getMetric();
-            sb.append(csvCell(row.getAccountCode())).append(',')
-              .append(csvCell(row.getAccountName())).append(',')
-              .append(csvCell(row.getAccountType())).append(',')
-              .append(m.getCurrentValue()).append(',')
-              .append(m.getComparisonValue()).append(',')
-              .append(m.getAbsoluteVariance()).append(',')
-              .append(m.isPercentageNotApplicable() ? "N/A" : m.getPercentageVariance()).append(',')
-              .append(m.getFavorability()).append('\n');
+            appendMetricCsvRow(sb, row.getAccountCode(), row.getAccountName(), row.getAccountType(), row.getMetric());
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] exportComparativeBalanceSheetCsv(ComparativeBalanceSheetResponse r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Account Code,Account Name,Type,Current,Comparison,Variance,Variance %,Favorability\n");
+        appendMetricCsvRow(sb, "", "Total Assets", "SUMMARY", r.getTotalAssets());
+        appendMetricCsvRow(sb, "", "Total Liabilities", "SUMMARY", r.getTotalLiabilities());
+        appendMetricCsvRow(sb, "", "Total Equity", "SUMMARY", r.getTotalEquity());
+        for (var row : r.getAssetRows()) {
+            appendMetricCsvRow(sb, row.getAccountCode(), row.getAccountName(), row.getAccountType(), row.getMetric());
+        }
+        for (var row : r.getLiabilityRows()) {
+            appendMetricCsvRow(sb, row.getAccountCode(), row.getAccountName(), row.getAccountType(), row.getMetric());
+        }
+        for (var row : r.getEquityRows()) {
+            appendMetricCsvRow(sb, row.getAccountCode(), row.getAccountName(), row.getAccountType(), row.getMetric());
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] exportComparativeTrialBalanceCsv(ComparativeTrialBalanceResponse r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Account Code,Account Name,Type,Current,Comparison,Variance,Variance %,Favorability\n");
+        appendMetricCsvRow(sb, "", "Total Debit", "SUMMARY", r.getTotalDebit());
+        appendMetricCsvRow(sb, "", "Total Credit", "SUMMARY", r.getTotalCredit());
+        for (var row : r.getRows()) {
+            appendMetricCsvRow(sb, row.getAccountCode(), row.getAccountName(), row.getAccountType(), row.getClosingVariance());
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public byte[] exportComparativeCashFlowCsv(ComparativeCashFlowResponse r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Metric,Type,Current,Comparison,Variance,Variance %,Favorability\n");
+        appendCashFlowCsvRow(sb, "Opening Cash", "SUMMARY", r.getOpeningCashBalance());
+        appendCashFlowCsvRow(sb, "Operating Activities", "OPERATING", r.getOperatingActivities());
+        appendCashFlowCsvRow(sb, "Investing Activities", "INVESTING", r.getInvestingActivities());
+        appendCashFlowCsvRow(sb, "Financing Activities", "FINANCING", r.getFinancingActivities());
+        appendCashFlowCsvRow(sb, "Unclassified Activities", "UNCLASSIFIED", r.getUnclassifiedActivities());
+        appendCashFlowCsvRow(sb, "Net Cash Flow", "SUMMARY", r.getNetCashFlow());
+        appendCashFlowCsvRow(sb, "Closing Cash", "SUMMARY", r.getClosingCashBalance());
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void appendMetricCsvRow(StringBuilder sb, String code, String name, String type, VarianceMetric m) {
+        sb.append(csvCell(code)).append(',')
+          .append(csvCell(name)).append(',')
+          .append(csvCell(type)).append(',')
+          .append(m.getCurrentValue()).append(',')
+          .append(m.getComparisonValue()).append(',')
+          .append(m.getAbsoluteVariance()).append(',')
+          .append(m.isPercentageNotApplicable() ? "N/A" : m.getPercentageVariance()).append(',')
+          .append(m.getFavorability()).append('\n');
+    }
+
+    private void appendCashFlowCsvRow(StringBuilder sb, String name, String type, VarianceMetric m) {
+        sb.append(csvCell(name)).append(',')
+          .append(csvCell(type)).append(',')
+          .append(m.getCurrentValue()).append(',')
+          .append(m.getComparisonValue()).append(',')
+          .append(m.getAbsoluteVariance()).append(',')
+          .append(m.isPercentageNotApplicable() ? "N/A" : m.getPercentageVariance()).append(',')
+          .append(m.getFavorability()).append('\n');
     }
 
     private String csvCell(String raw) {

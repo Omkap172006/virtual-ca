@@ -172,6 +172,22 @@ public interface JournalEntryLineRepository
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    @Query("SELECT l.accountId, COALESCE(SUM(l.creditAmount - l.debitAmount), 0) " +
+           "FROM JournalEntryLine l JOIN l.journalEntry j " +
+           "WHERE j.organizationId = :orgId AND j.status IN ('POSTED', 'REVERSED') " +
+           "AND (CAST(:startDate AS date) IS NULL OR j.entryDate >= :startDate) " +
+           "AND (CAST(:endDate AS date) IS NULL OR j.entryDate <= :endDate) " +
+           "AND l.accountId NOT IN :cashAccountIds " +
+           "AND EXISTS (" +
+           "    SELECT 1 FROM JournalEntryLine cl " +
+           "    WHERE cl.journalEntry.id = j.id AND cl.accountId IN :cashAccountIds) " +
+           "GROUP BY l.accountId")
+    List<Object[]> aggregateCashFlowContraByAccount(
+            @Param("orgId") UUID orgId,
+            @Param("cashAccountIds") Collection<UUID> cashAccountIds,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     @Query("SELECT l.accountId, COALESCE(SUM(l.debitAmount - l.creditAmount), 0) " +
            "FROM JournalEntryLine l JOIN l.journalEntry j " +
            "WHERE j.organizationId = :orgId AND l.accountId IN :accountIds AND j.status IN ('POSTED', 'REVERSED') " +

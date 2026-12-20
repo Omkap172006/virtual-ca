@@ -269,6 +269,40 @@ export const ComparativeReportsView: React.FC<ComparativeReportsViewProps> = ({
             {t('compReports.exportCsv')}
           </button>
         )}
+        {tab === 'bs' && bs && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              const p = new URLSearchParams({
+                organizationId: activeOrgId || '',
+                asOfDate: endDate,
+                comparisonAsOfDate: cmpEndDate,
+              });
+              downloadFile(`/api/accounting/reports/comparative/balance-sheet/export?${p.toString()}`, 'comparative-balance-sheet.csv');
+            }}
+          >
+            {t('compReports.exportCsv')}
+          </button>
+        )}
+        {tab === 'tb' && tb && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => downloadFile(`/api/accounting/reports/comparative/trial-balance/export?${buildQuery().toString()}`, 'comparative-trial-balance.csv')}
+          >
+            {t('compReports.exportCsv')}
+          </button>
+        )}
+        {tab === 'cf' && cf && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => downloadFile(`/api/accounting/reports/comparative/cash-flow/export?${buildQuery().toString()}`, 'comparative-cash-flow.csv')}
+          >
+            {t('compReports.exportCsv')}
+          </button>
+        )}
       </div>
 
       {errorMsg && <div className="alert alert-danger mb-3" role="alert">{errorMsg}</div>}

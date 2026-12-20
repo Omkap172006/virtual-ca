@@ -696,8 +696,6 @@ public class FinancialReportService {
             }
         }
 
-        List<JournalEntry> postedEntries = entryRepository.findPostedEntriesForPeriod(organizationId, start, end);
-
         BigDecimal operatingCash = BigDecimal.ZERO;
         BigDecimal investingCash = BigDecimal.ZERO;
         BigDecimal financingCash = BigDecimal.ZERO;
@@ -716,21 +714,17 @@ public class FinancialReportService {
         Map<UUID, BigDecimal> financingMap = new HashMap<>();
         Map<UUID, BigDecimal> unclassifiedMap = new HashMap<>();
 
-        for (JournalEntry entry : postedEntries) {
-            boolean touchesCash = entry.getLines().stream().anyMatch(l -> cashAccountIds.contains(l.getAccountId()));
-            if (!touchesCash) continue;
+        if (!cashAccountIds.isEmpty()) {
+            // Single SQL GROUP BY aggregation of non-cash contra lines for posted/reversed entries touching cash
+            List<Object[]> contraRows = lineRepository.aggregateCashFlowContraByAccount(
+                    organizationId, cashAccountIds, start, end);
+            for (Object[] row : contraRows) {
+                UUID otherAccountId = (UUID) row[0];
+                BigDecimal effect = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+                if (effect.compareTo(BigDecimal.ZERO) == 0) continue;
 
-            // Inflow / Outflow classified by contra lines
-            for (JournalEntryLine line : entry.getLines()) {
-                if (cashAccountIds.contains(line.getAccountId())) continue;
-
-                ChartOfAccount other = allAccounts.get(line.getAccountId());
+                ChartOfAccount other = allAccounts.get(otherAccountId);
                 if (other == null) continue;
-
-                // Cash effect: credit to other account means cash was debited (+ inflow); debit to other means cash was credited (- outflow)
-                BigDecimal cr = line.getCreditAmount() != null ? line.getCreditAmount() : BigDecimal.ZERO;
-                BigDecimal dr = line.getDebitAmount() != null ? line.getDebitAmount() : BigDecimal.ZERO;
-                BigDecimal effect = cr.subtract(dr);
 
                 if (isOperatingAccount(other)) {
                     operatingCash = operatingCash.add(effect);
