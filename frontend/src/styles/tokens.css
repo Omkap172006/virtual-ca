@@ -1,0 +1,124 @@
+/* Virtual CA — UI-2 Enterprise Design System Tokens
+ * Balanced Colorful Enterprise SaaS Design (Light Theme, Orange Primary #FF6600)
+ */
+
+:root {
+  /* Brand Palette */
+  --vca-primary: #FF6600;
+  --vca-primary-hover: #E65C00;
+  --vca-primary-active: #CC5200;
+  --vca-primary-soft: #FFF4EC;
+  --vca-primary-border: #FFD1B0;
+
+  /* Coordinated Secondary Business-Function Palette */
+  --vca-analytics: #6366F1;
+  --vca-analytics-soft: #EEF2FF;
+  --vca-analytics-border: #C7D2FE;
+
+  --vca-finance: #0D9488;
+  --vca-finance-soft: #F0FDFA;
+  --vca-finance-border: #99F6E4;
+
+  --vca-hr: #2563EB;
+  --vca-hr-soft: #EFF6FF;
+  --vca-hr-border: #BFDBFE;
+
+  /* Semantic Status Palette */
+  --vca-success: #16A34A;
+  --vca-success-text: #15803D;
+  --vca-success-soft: #F0FDF4;
+  --vca-success-border: #BBF7D0;
+
+  --vca-warning: #D97706;
+  --vca-warning-text: #B45309;
+  --vca-warning-soft: #FFFBEB;
+  --vca-warning-border: #FDE68A;
+
+  --vca-error: #DC2626;
+  --vca-error-text: #B91C1C;
+  --vca-error-soft: #FEF2F2;
+  --vca-error-border: #FECACA;
+
+  --vca-info: #64748B;
+  --vca-info-text: #475569;
+  --vca-info-soft: #F1F5F9;
+  --vca-info-border: #CBD5E1;
+
+  /* Neutral Light Surfaces & Text */
+  --vca-bg-app: #F8F9FA;
+  --vca-bg-surface: #FFFFFF;
+  --vca-bg-subtle: #F3F4F6;
+  --vca-border: #E5E7EB;
+  --vca-border-strong: #D1D5DB;
+  --vca-text-primary: #111827;
+  --vca-text-secondary: #4B5563;
+  --vca-text-muted: #6B7280;
+  --vca-text-inverse: #FFFFFF;
+
+  /* Typography */
+  --vca-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  --vca-text-xs: 0.75rem;
+  --vca-text-sm: 0.875rem;
+  --vca-text-base: 0.9375rem;
+  --vca-text-lg: 1.125rem;
+  --vca-text-xl: 1.25rem;
+  --vca-text-2xl: 1.5rem;
+  --vca-font-normal: 400;
+  --vca-font-medium: 500;
+  --vca-font-semibold: 600;
+  --vca-font-bold: 700;
+
+  /* Spacing (4px Grid) */
+  --vca-space-1: 4px;
+  --vca-space-2: 8px;
+  --vca-space-3: 12px;
+  --vca-space-4: 16px;
+  --vca-space-5: 20px;
+  --vca-space-6: 24px;
+  --vca-space-8: 32px;
+
+  /* Radii */
+  --vca-radius-sm: 6px;
+  --vca-radius-md: 8px;
+  --vca-radius-lg: 12px;
+  --vca-radius-pill: 9999px;
+
+  /* Shadows */
+  --vca-shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
+  --vca-shadow-md: 0 4px 12px rgba(17, 24, 39, 0.08);
+  --vca-shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.14);
+
+  /* Focus Ring */
+  --vca-focus-ring: 0 0 0 3px rgba(255, 102, 0, 0.28);
+
+  /* Layout Dimensions */
+  --vca-header-height: 60px;
+  --vca-sidebar-width: 248px;
+  --vca-sidebar-collapsed-width: 72px;
+  --vca-content-max-width: 1440px;
+
+  /* Motion */
+  --vca-duration-fast: 140ms;
+  --vca-duration-normal: 220ms;
+  --vca-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Z-Index Layers */
+  --vca-z-base: 1;
+  --vca-z-header: 20;
+  --vca-z-drawer: 40;
+  --vca-z-modal: 50;
+  --vca-z-toast: 60;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
