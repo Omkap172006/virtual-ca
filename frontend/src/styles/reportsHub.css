@@ -1,0 +1,94 @@
+/* Virtual CA — UI-5 Unified Reports Hub Styles */
+
+.vca-reports-hub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vca-space-5);
+}
+
+.vca-cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vca-space-2);
+}
+
+.vca-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--vca-radius-pill);
+  border: 1px solid var(--vca-border);
+  background: var(--vca-bg-surface);
+  color: var(--vca-text-secondary);
+  font-size: var(--vca-text-xs);
+  font-weight: var(--vca-font-semibold);
+  cursor: pointer;
+  transition: all var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-cat-pill:hover {
+  border-color: var(--vca-primary-border);
+  color: var(--vca-primary-active);
+  background: var(--vca-primary-soft);
+}
+
+.vca-cat-pill.active {
+  background: var(--vca-primary);
+  color: #FFFFFF;
+  border-color: var(--vca-primary);
+}
+
+.vca-cat-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-reports-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: var(--vca-space-4);
+}
+
+.vca-report-card-title {
+  font-size: var(--vca-text-base);
+  font-weight: var(--vca-font-bold);
+  color: var(--vca-text-primary);
+  margin: 0;
+}
+
+.vca-report-card-desc {
+  font-size: var(--vca-text-sm);
+  color: var(--vca-text-secondary);
+  margin: var(--vca-space-2) 0 var(--vca-space-3);
+  line-height: 1.45;
+}
+
+.vca-report-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vca-space-2);
+}
+
+.vca-report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--vca-text-xs);
+  font-weight: var(--vca-font-semibold);
+  color: var(--vca-primary);
+  text-decoration: none;
+}
+
+.vca-report-link:hover {
+  color: var(--vca-primary-hover);
+  text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+  .vca-reports-grid {
+    grid-template-columns: 1fr;
+  }
+}

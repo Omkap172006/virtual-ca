@@ -57,11 +57,11 @@ describe('App Layout and Navigation', () => {
 
     renderApp();
 
-    const reportsLink = await screen.findByRole('link', { name: 'अहवाल' });
-    fireEvent.click(reportsLink);
+    const aiAssistantLink = await screen.findByRole('link', { name: 'एआय सहाय्यक' });
+    fireEvent.click(aiAssistantLink);
 
     expect(await screen.findByText('लवकरच येत आहे')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Reports' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'AI Assistant' })).toBeInTheDocument();
   });
 
   it('supports direct navigation to public and protected routes when authenticated', async () => {
@@ -90,7 +90,7 @@ describe('App Layout and Navigation', () => {
       { path: '/inventory', heading: /Inventory Foundation/i },
       { path: '/tax-compliance', heading: /GST & Tax Compliance/i },
       { path: '/payroll', heading: /Payroll/i },
-      { path: '/reports', heading: /Reports/i },
+      { path: '/reports', heading: /^Reports Hub$/i },
       { path: '/ai-assistant', heading: /AI Assistant/i },
       { path: '/settings', heading: /Account Settings/i },
       { path: '/', heading: /Dashboard/i },

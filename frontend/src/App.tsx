@@ -20,6 +20,7 @@ const Inventory = lazy(() =>
 );
 const TaxCompliance = lazy(() => import('./routes/TaxCompliance'));
 const Payroll = lazy(() => import('./routes/Payroll'));
+const Reports = lazy(() => import('./routes/Reports'));
 
 interface ComingSoonProps {
   moduleName: string;
@@ -146,7 +147,7 @@ const App: React.FC = () => {
                 path="/reports"
                 element={
                   <ProtectedRoute>
-                    <ComingSoon moduleName="Reports" />
+                    <Reports />
                   </ProtectedRoute>
                 }
               />
