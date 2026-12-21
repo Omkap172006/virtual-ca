@@ -1,0 +1,212 @@
+/* Virtual CA — UI-6 Accounting & Finance Workspace */
+
+.vca-acct-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vca-space-4);
+  min-width: 0;
+}
+
+.vca-acct-mobile-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vca-space-3);
+  padding: var(--vca-space-3) var(--vca-space-4);
+  background: var(--vca-bg-surface);
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-lg);
+  box-shadow: var(--vca-shadow-sm);
+}
+
+.vca-acct-mobile-active {
+  display: flex;
+  align-items: center;
+  gap: var(--vca-space-2);
+  font-size: var(--vca-text-sm);
+  font-weight: var(--vca-font-semibold);
+  color: var(--vca-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vca-acct-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: var(--vca-space-5);
+  align-items: start;
+  min-width: 0;
+}
+
+.vca-acct-nav-panel {
+  position: sticky;
+  top: calc(var(--vca-header-height) + var(--vca-space-4));
+  background: var(--vca-bg-surface);
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-lg);
+  padding: var(--vca-space-3);
+  box-shadow: var(--vca-shadow-sm);
+  max-height: calc(100vh - var(--vca-header-height) - var(--vca-space-8));
+  overflow-y: auto;
+}
+
+.vca-acct-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vca-space-3);
+}
+
+.vca-acct-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vca-acct-nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--vca-space-1) var(--vca-space-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--vca-radius-sm);
+  font-size: 0.7rem;
+  font-weight: var(--vca-font-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--vca-text-muted);
+  cursor: pointer;
+  transition: color var(--vca-duration-fast) var(--vca-ease), background var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-acct-nav-group-toggle:hover {
+  color: var(--vca-text-secondary);
+  background: var(--vca-bg-subtle);
+}
+
+.vca-acct-nav-group-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-acct-nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vca-acct-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vca-space-2);
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+  border-radius: var(--vca-radius-md);
+  background: transparent;
+  color: var(--vca-text-secondary);
+  font-size: var(--vca-text-sm);
+  font-weight: var(--vca-font-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--vca-duration-fast) var(--vca-ease),
+    color var(--vca-duration-fast) var(--vca-ease),
+    border-color var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-acct-nav-btn:hover {
+  background: var(--vca-bg-subtle);
+  color: var(--vca-text-primary);
+}
+
+.vca-acct-nav-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-acct-nav-btn.active {
+  background: var(--vca-primary-soft);
+  color: var(--vca-primary-active);
+  border-left-color: var(--vca-primary);
+  font-weight: var(--vca-font-semibold);
+}
+
+.vca-acct-nav-btn-label {
+  display: flex;
+  align-items: center;
+  gap: var(--vca-space-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vca-acct-nav-icon {
+  flex-shrink: 0;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.vca-acct-nav-count {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: var(--vca-font-semibold);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: var(--vca-radius-pill);
+  background: var(--vca-bg-subtle);
+  color: var(--vca-text-secondary);
+}
+
+.vca-acct-nav-btn.active .vca-acct-nav-count {
+  background: var(--vca-bg-surface);
+  color: var(--vca-primary-active);
+}
+
+.vca-acct-content {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Tabular numerals for accounting figures inside workspace */
+.vca-acct-content .kpi-value,
+.vca-acct-content .amount,
+.vca-acct-content .num,
+.vca-acct-content td[align='right'],
+.vca-acct-content th[align='right'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.vca-acct-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vca-space-3);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1023px) {
+  .vca-acct-mobile-bar {
+    display: flex;
+  }
+
+  .vca-acct-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vca-acct-nav-panel {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vca-acct-nav-btn,
+  .vca-acct-nav-group-toggle {
+    transition: none;
+  }
+}

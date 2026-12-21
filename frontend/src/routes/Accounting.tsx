@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
+import { Alert, Badge, Button, Card, Drawer, EmptyState, PageHeader } from '../components/ui';
 import {
   AccountingDashboardSummary,
   ChartOfAccount,
@@ -46,8 +47,11 @@ export const Accounting: React.FC = () => {
   const { request, downloadFile } = useApi();
 
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   // Core Data
   const [summary, setSummary] = useState<AccountingDashboardSummary | null>(null);
@@ -66,46 +70,71 @@ export const Accounting: React.FC = () => {
   const currencySymbol = activeOrg?.currency === 'USD' ? '$' : activeOrg?.currency === 'EUR' ? '€' : '₹';
   const canManageArAp = activeOrg?.currentRole === 'OWNER' || activeOrg?.currentRole === 'ADMIN';
 
-  // Load all accounting initial data for tenant
+  // Reset state immediately on organization switch to prevent stale cross-tenant display
+  useEffect(() => {
+    setSummary(null);
+    setAccounts([]);
+    setJournalEntries([]);
+    setVouchers([]);
+    setFinancialYears([]);
+    setCustomers([]);
+    setSuppliers([]);
+    setSelectedLedgerAccountId('');
+    setError(null);
+  }, [activeOrgId]);
+
+  // Load all accounting initial data for tenant (guarded against out-of-order responses)
   const loadInitialData = useCallback(async () => {
     if (!activeOrgId) return;
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       // 1. Fetch template industries
       const industries = await request('GET', '/api/accounting/templates/industries');
+      if (requestId !== loadRequestIdRef.current) return;
       setAvailableIndustries(industries || []);
 
       // 2. Fetch dashboard summary
       const sum = await request('GET', `/api/accounting/dashboard?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setSummary(sum);
 
       // 3. Fetch Chart of Accounts
       const accList = await request('GET', `/api/accounting/accounts?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setAccounts(accList || []);
 
       // 4. Fetch Journal Entries
       const jeList = await request('GET', `/api/accounting/journal-entries?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setJournalEntries(jeList || []);
 
       // 5. Fetch Vouchers
       const vList = await request('GET', `/api/accounting/vouchers?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setVouchers(vList || []);
 
       // 6. Fetch Financial Years
       const fyList = await request('GET', `/api/accounting/financial-years?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setFinancialYears(fyList || []);
 
       // 7. Fetch Customers & Suppliers
       const cList = await request('GET', `/api/accounting/customers?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setCustomers(cList || []);
       const sList = await request('GET', `/api/accounting/suppliers?organizationId=${activeOrgId}`);
+      if (requestId !== loadRequestIdRef.current) return;
       setSuppliers(sList || []);
     } catch (err: unknown) {
+      if (requestId !== loadRequestIdRef.current) return;
       console.error('Failed to load accounting data:', err);
       setError(err instanceof Error ? err.message : 'Error loading accounting module.');
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeOrgId, request]);
 
@@ -420,137 +449,185 @@ export const Accounting: React.FC = () => {
 
   if (!activeOrgId) {
     return (
-      <div className="content-card">
-        <h2>{t('accounting.title', 'Professional Accounting')}</h2>
-        <p className="text-muted">
-          {t('organization.noActive', 'Please select or create an organization to manage accounts.')}
-        </p>
-      </div>
+      <Card>
+        <EmptyState
+          title={t('accounting.title', 'Professional Accounting')}
+          description={t('organization.noActive', 'Please select or create an organization to manage accounts.')}
+        />
+      </Card>
     );
   }
 
+  const navGroups: Array<{
+    id: string;
+    label: string;
+    items: Array<{ id: string; icon: string; label: string; count?: number }>;
+  }> = [
+    {
+      id: 'overview',
+      label: t('accounting.workspace.group.overview', 'Overview'),
+      items: [
+        { id: 'dashboard', icon: '📊', label: t('accounting.nav.dashboard', 'Dashboard') },
+      ],
+    },
+    {
+      id: 'setup',
+      label: t('accounting.workspace.group.setup', 'Setup & Masters'),
+      items: [
+        { id: 'accounts', icon: '📋', label: t('accounting.nav.coa', 'Chart of Accounts'), count: accounts.length },
+        { id: 'templates', icon: '🏢', label: t('accounting.nav.templates', 'Account Templates') },
+        { id: 'periods', icon: '📅', label: t('accounting.nav.periods', 'Financial Years & Periods') },
+        { id: 'cost-centres', icon: '🏷️', label: t('accounting.nav.costCentres', 'Cost Centres') },
+      ],
+    },
+    {
+      id: 'transactions',
+      label: t('accounting.workspace.group.transactions', 'Transactions'),
+      items: [
+        { id: 'journal', icon: '📖', label: t('accounting.nav.journal', 'Journal Entries'), count: journalEntries.length },
+        { id: 'vouchers', icon: '🧾', label: t('accounting.nav.vouchers', 'Vouchers'), count: vouchers.length },
+        { id: 'parties', icon: '👥', label: t('accounting.nav.parties', 'Customers & Suppliers') },
+        { id: 'ar-ap-settlement', icon: '🤝', label: t('accounting.nav.arApSettlement', 'AR/AP Settlements') },
+      ],
+    },
+    {
+      id: 'assets',
+      label: t('accounting.workspace.group.assets', 'Banking & Assets'),
+      items: [
+        { id: 'banking', icon: '🏦', label: t('accounting.nav.banking', 'Banking') },
+        { id: 'fixed-assets', icon: '🏗️', label: t('accounting.nav.fixedAssets', 'Fixed Assets') },
+      ],
+    },
+    {
+      id: 'reports',
+      label: t('accounting.workspace.group.reports', 'Reports & Statements'),
+      items: [
+        { id: 'ledger', icon: '📜', label: t('accounting.nav.ledger', 'General Ledger') },
+        { id: 'trial-balance', icon: '⚖️', label: t('accounting.nav.trialBalance', 'Trial Balance') },
+        { id: 'reports', icon: '📈', label: t('accounting.nav.reports', 'Financial Statements') },
+        { id: 'ar-ap', icon: '⏳', label: t('accounting.nav.arAp', 'AR/AP & Aging') },
+        { id: 'cost-centre-reports', icon: '📊', label: t('accounting.nav.costCentreReports', 'Cost Centre Reports') },
+        { id: 'comparative-reports', icon: '📉', label: t('accounting.nav.comparativeReports', 'Comparative Reports') },
+      ],
+    },
+  ];
+
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const currentNavItem = allNavItems.find((item) => item.id === activeTab) || allNavItems[0];
+
+  const handleSelectTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+  };
+
+  const toggleGroup = (groupId: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const renderNav = () => (
+    <nav className="vca-acct-nav" aria-label={t('accounting.workspace.navLabel', 'Accounting navigation')}>
+      {navGroups.map((group) => {
+        const isCollapsed = !!collapsedGroups[group.id];
+        return (
+          <div key={group.id} className="vca-acct-nav-group">
+            <button
+              type="button"
+              className="vca-acct-nav-group-toggle"
+              aria-expanded={!isCollapsed}
+              onClick={() => toggleGroup(group.id)}
+            >
+              <span>{group.label}</span>
+              <span aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+            </button>
+            {!isCollapsed && (
+              <div className="vca-acct-nav-items">
+                {group.items.map((item) => {
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`vca-acct-nav-btn ${isActive ? 'active' : ''}`.trim()}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleSelectTab(item.id)}
+                    >
+                      <span className="vca-acct-nav-btn-label">
+                        <span className="vca-acct-nav-icon" aria-hidden="true">{item.icon}</span>
+                        <span>{item.label}</span>
+                      </span>
+                      {item.count !== undefined && (
+                        <span className="vca-acct-nav-count">({item.count})</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const headerDesc = [activeOrg?.businessName, activeOrg?.businessCategory].filter(Boolean).join(' • ');
+
   return (
-    <div className="accounting-module">
-      {/* Top Header */}
-      <div className="accounting-top-header">
-        <div>
-          <h1 className="module-title">{t('accounting.title', 'Accounting & Financial Engine')}</h1>
-          <p className="module-subtitle">
-            {activeOrg?.businessName} • {activeOrg?.businessCategory} ({currencySymbol})
-          </p>
-        </div>
+    <div className="accounting-module vca-acct-workspace">
+      <PageHeader
+        title={t('accounting.title', 'Accounting & Financial Engine')}
+        description={headerDesc}
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Badge variant="primary">{activeOrg?.currency || 'INR'} ({currencySymbol})</Badge>
+            {activeOrg?.currentRole && <Badge variant="neutral">{activeOrg.currentRole}</Badge>}
+          </div>
+        }
+      />
+
+      {error && (
+        <Alert variant="error">
+          <div className="vca-acct-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => loadInitialData()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Mobile / Tablet Navigation Bar */}
+      <div className="vca-acct-mobile-bar">
+        <span className="vca-acct-mobile-active">
+          <span aria-hidden="true">{currentNavItem.icon}</span>
+          <span>{currentNavItem.label}</span>
+        </span>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-expanded={mobileNavOpen}
+          onClick={() => setMobileNavOpen(true)}
+        >
+          ☰ {t('accounting.workspace.openNav', 'Sections')}
+        </Button>
       </div>
 
-      {error && <div className="alert alert-danger mb-4">{error}</div>}
+      <Drawer
+        open={mobileNavOpen}
+        side="left"
+        title={t('accounting.workspace.navLabel', 'Accounting navigation')}
+        closeLabel={t('accounting.workspace.closeNav', 'Close sections')}
+        onClose={() => setMobileNavOpen(false)}
+      >
+        {renderNav()}
+      </Drawer>
 
-      {/* Primary Navigation Tabs */}
-      <div className="tabs-container">
-        <button
-          className={`tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dashboard')}
-        >
-          📊 {t('accounting.nav.dashboard', 'Dashboard')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'accounts' ? 'active' : ''}`}
-          onClick={() => setActiveTab('accounts')}
-        >
-          📋 {t('accounting.nav.coa', 'Chart of Accounts')} ({accounts.length})
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'templates' ? 'active' : ''}`}
-          onClick={() => setActiveTab('templates')}
-        >
-          🏢 {t('accounting.nav.templates', 'Account Templates')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'periods' ? 'active' : ''}`}
-          onClick={() => setActiveTab('periods')}
-        >
-          📅 {t('accounting.nav.periods', 'Financial Years & Periods')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'journal' ? 'active' : ''}`}
-          onClick={() => setActiveTab('journal')}
-        >
-          📖 {t('accounting.nav.journal', 'Journal Entries')} ({journalEntries.length})
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'vouchers' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vouchers')}
-        >
-          🧾 {t('accounting.nav.vouchers', 'Vouchers')} ({vouchers.length})
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'ledger' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ledger')}
-        >
-          📜 {t('accounting.nav.ledger', 'General Ledger')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'trial-balance' ? 'active' : ''}`}
-          onClick={() => setActiveTab('trial-balance')}
-        >
-          ⚖️ {t('accounting.nav.trialBalance', 'Trial Balance')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
-          onClick={() => setActiveTab('reports')}
-        >
-          📈 {t('accounting.nav.reports', 'Financial Statements')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'parties' ? 'active' : ''}`}
-          onClick={() => setActiveTab('parties')}
-        >
-          👥 {t('accounting.nav.parties', 'Customers & Suppliers')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'ar-ap' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ar-ap')}
-        >
-          ⏳ {t('accounting.nav.arAp', 'AR/AP & Aging')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'ar-ap-settlement' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ar-ap-settlement')}
-        >
-          🤝 {t('accounting.nav.arApSettlement', 'AR/AP Settlements')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'banking' ? 'active' : ''}`}
-          onClick={() => setActiveTab('banking')}
-        >
-          🏦 {t('accounting.nav.banking', 'Banking')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'fixed-assets' ? 'active' : ''}`}
-          onClick={() => setActiveTab('fixed-assets')}
-        >
-          🏢 {t('accounting.nav.fixedAssets', 'Fixed Assets')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'cost-centres' ? 'active' : ''}`}
-          onClick={() => setActiveTab('cost-centres')}
-        >
-          🏷️ {t('accounting.nav.costCentres', 'Cost Centres')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'cost-centre-reports' ? 'active' : ''}`}
-          onClick={() => setActiveTab('cost-centre-reports')}
-        >
-          📊 {t('accounting.nav.costCentreReports', 'Cost Centre Reports')}
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'comparative-reports' ? 'active' : ''}`}
-          onClick={() => setActiveTab('comparative-reports')}
-        >
-          📈 {t('accounting.nav.comparativeReports', 'Comparative Reports')}
-        </button>
-      </div>
+      <div className="vca-acct-shell">
+        <aside className="vca-acct-nav-panel">
+          {renderNav()}
+        </aside>
 
-      {/* Tab Panels */}
-      <div className="tab-content-area">
+        {/* Tab Panels */}
+        <div className="tab-content-area vca-acct-content">
         {activeTab === 'dashboard' && (
           <AccountingDashboard
             summary={summary}
@@ -663,7 +740,7 @@ export const Accounting: React.FC = () => {
             onReopenPeriod={handleReopenPeriod}
             onCreatePeriod={handleCreatePeriod}
             onFinancialYearClosed={loadInitialData}
-            onViewJournalEntry={() => setActiveTab('journals')}
+            onViewJournalEntry={() => setActiveTab('journal')}
           />
         )}
 
@@ -737,6 +814,7 @@ export const Accounting: React.FC = () => {
         {activeTab === 'comparative-reports' && activeOrgId && (
           <ComparativeReportsView financialYears={financialYears} currencySymbol={currencySymbol} />
         )}
+        </div>
       </div>
     </div>
   );
