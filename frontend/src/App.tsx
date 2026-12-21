@@ -9,6 +9,7 @@ import Register from './routes/Register';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { useAuth } from './context/AuthContext';
 
+const Dashboard = lazy(() => import('./routes/Dashboard'));
 const OrganizationSettings = lazy(() => import('./routes/OrganizationSettings'));
 const AccountSettings = lazy(() => import('./routes/AccountSettings'));
 const Accounting = lazy(() => import('./routes/Accounting'));
@@ -81,7 +82,7 @@ const App: React.FC = () => {
                 path="/dashboard"
                 element={
                   <ProtectedRoute>
-                    <ComingSoon moduleName="Dashboard" />
+                    <Dashboard />
                   </ProtectedRoute>
                 }
               />
