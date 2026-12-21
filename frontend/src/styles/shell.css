@@ -1,0 +1,406 @@
+/* Virtual CA — UI-3 Enterprise Light Application Shell */
+
+.app-container {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--vca-bg-app);
+}
+
+/* Light Enterprise Sidebar */
+.vca-sidebar {
+  width: var(--vca-sidebar-width);
+  background-color: var(--vca-bg-surface);
+  color: var(--vca-text-primary);
+  border-right: 1px solid var(--vca-border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  transition: width var(--vca-duration-normal) var(--vca-ease);
+  z-index: var(--vca-z-header);
+}
+
+.vca-sidebar.collapsed {
+  width: var(--vca-sidebar-collapsed-width);
+}
+
+.vca-sidebar-header {
+  height: var(--vca-header-height);
+  padding: 0 var(--vca-space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--vca-border);
+  flex-shrink: 0;
+}
+
+.vca-sidebar.collapsed .vca-sidebar-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.vca-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--vca-primary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.vca-brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--vca-radius-md);
+  background: var(--vca-primary);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.vca-collapse-btn {
+  background: none;
+  border: 1px solid var(--vca-border);
+  color: var(--vca-text-secondary);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--vca-radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color var(--vca-duration-fast) var(--vca-ease), color var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-collapse-btn:hover {
+  background: var(--vca-primary-soft);
+  color: var(--vca-primary);
+  border-color: var(--vca-primary-border);
+}
+
+.vca-collapse-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--vca-space-3) var(--vca-space-2);
+}
+
+.vca-nav-group {
+  margin-bottom: var(--vca-space-3);
+}
+
+.vca-nav-group-btn {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vca-text-muted);
+  cursor: pointer;
+  border-radius: var(--vca-radius-sm);
+}
+
+.vca-nav-group-btn:hover {
+  color: var(--vca-text-primary);
+  background: var(--vca-bg-subtle);
+}
+
+.vca-nav-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.vca-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  color: var(--vca-text-secondary);
+  text-decoration: none;
+  border-radius: var(--vca-radius-md);
+  font-size: 0.895rem;
+  font-weight: 500;
+  border-left: 3px solid transparent;
+  transition: background-color var(--vca-duration-fast) var(--vca-ease),
+              color var(--vca-duration-fast) var(--vca-ease),
+              border-color var(--vca-duration-fast) var(--vca-ease);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vca-sidebar.collapsed .vca-nav-link {
+  justify-content: center;
+  padding: 10px 0;
+  border-left: none;
+}
+
+.vca-nav-link:hover {
+  background-color: var(--vca-bg-subtle);
+  color: var(--vca-text-primary);
+}
+
+.vca-nav-link:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-nav-link.active {
+  background-color: var(--vca-primary-soft);
+  color: var(--vca-primary-active);
+  font-weight: 600;
+  border-left-color: var(--vca-primary);
+}
+
+.vca-nav-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 0.95rem;
+}
+
+.vca-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sticky Top Header */
+.vca-header {
+  height: var(--vca-header-height);
+  background-color: var(--vca-bg-surface);
+  border-bottom: 1px solid var(--vca-border);
+  padding: 0 var(--vca-space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vca-space-3);
+  position: sticky;
+  top: 0;
+  z-index: var(--vca-z-header);
+}
+
+.vca-header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--vca-space-3);
+  min-width: 0;
+}
+
+.vca-header-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--vca-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vca-header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--vca-space-2);
+  flex-shrink: 0;
+}
+
+.vca-menu-btn {
+  display: none;
+  background: none;
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-md);
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--vca-text-primary);
+}
+
+.vca-menu-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-profile-wrap {
+  position: relative;
+}
+
+.vca-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--vca-bg-subtle);
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-pill);
+  padding: 4px 12px 4px 5px;
+  cursor: pointer;
+  color: var(--vca-text-primary);
+  font-size: var(--vca-text-xs);
+  font-weight: 600;
+}
+
+.vca-profile-btn:hover {
+  border-color: var(--vca-primary-border);
+  background: var(--vca-primary-soft);
+}
+
+.vca-profile-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--vca-primary);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.vca-profile-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 210px;
+  background: var(--vca-bg-surface);
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-md);
+  box-shadow: var(--vca-shadow-md);
+  padding: 6px;
+  z-index: var(--vca-z-modal);
+  animation: vca-fade-in var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-profile-meta {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--vca-border);
+  margin-bottom: 4px;
+}
+
+.vca-profile-name {
+  font-size: var(--vca-text-sm);
+  font-weight: 600;
+  color: var(--vca-text-primary);
+}
+
+.vca-profile-email {
+  font-size: var(--vca-text-xs);
+  color: var(--vca-text-muted);
+  word-break: break-all;
+}
+
+.vca-profile-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  background: none;
+  border: none;
+  border-radius: var(--vca-radius-sm);
+  font-size: var(--vca-text-sm);
+  color: var(--vca-text-primary);
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.vca-profile-item:hover {
+  background: var(--vca-primary-soft);
+  color: var(--vca-primary-active);
+}
+
+.vca-profile-item.danger {
+  color: var(--vca-error-text);
+}
+
+.vca-profile-item.danger:hover {
+  background: var(--vca-error-soft);
+}
+
+/* Main Content Wrapper */
+.vca-main-wrapper {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vca-main-content {
+  flex: 1;
+  padding: var(--vca-space-5);
+  width: 100%;
+  max-width: var(--vca-content-max-width);
+  margin: 0 auto;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1023px) and (min-width: 768px) {
+  .vca-sidebar:not(.mobile-mode) {
+    width: var(--vca-sidebar-collapsed-width);
+  }
+  .vca-sidebar:not(.mobile-mode) .vca-nav-label,
+  .vca-sidebar:not(.mobile-mode) .vca-brand-text,
+  .vca-sidebar:not(.mobile-mode) .vca-nav-group-btn {
+    display: none;
+  }
+  .vca-sidebar:not(.mobile-mode) .vca-nav-link {
+    justify-content: center;
+    padding: 10px 0;
+    border-left: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .vca-sidebar-desktop {
+    display: none;
+  }
+  .vca-menu-btn {
+    display: inline-flex;
+  }
+  .vca-header {
+    padding: 0 var(--vca-space-3);
+  }
+  .vca-header-title {
+    display: none;
+  }
+  .vca-main-content {
+    padding: var(--vca-space-3);
+  }
+  .org-selector {
+    max-width: 150px;
+  }
+  .lang-selector {
+    max-width: 96px;
+  }
+  .vca-profile-label {
+    display: none;
+  }
+}

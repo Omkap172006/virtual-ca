@@ -31,6 +31,7 @@ describe('App Layout and Navigation', () => {
   });
 
   it('renders the sidebar with all required financial SaaS modules when authenticated', async () => {
+    i18n.changeLanguage('en');
     sessionStorage.setItem('authToken', 'mock-valid-token');
     sessionStorage.setItem('authUser', JSON.stringify({ id: '1', fullName: 'Atharva', email: 'user@virtualca.com' }));
 
@@ -56,11 +57,11 @@ describe('App Layout and Navigation', () => {
 
     renderApp();
 
-    const expensesLink = await screen.findByRole('link', { name: 'Expenses' });
-    fireEvent.click(expensesLink);
+    const reportsLink = await screen.findByRole('link', { name: 'अहवाल' });
+    fireEvent.click(reportsLink);
 
     expect(await screen.findByText('लवकरच येत आहे')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Expenses' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Reports' })).toBeInTheDocument();
   });
 
   it('supports direct navigation to public and protected routes when authenticated', async () => {

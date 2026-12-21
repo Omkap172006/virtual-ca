@@ -7,6 +7,7 @@ import './i18n';
 import './styles/tokens.css';
 import './styles/ui.css';
 import './styles.css';
+import './styles/shell.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
