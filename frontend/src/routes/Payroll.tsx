@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useHrApi } from '../hooks/useHrApi';
+import { Alert, Badge, Button, PageHeader } from '../components/ui';
 import SalaryManagementView from './hr/SalaryManagementView';
 import PayrollRunsView from './hr/PayrollRunsView';
 import TaxTdsView from './hr/TaxTdsView';
@@ -50,6 +51,7 @@ export const Payroll: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   const [departments, setDepartments] = useState<DepartmentResponse[]>([]);
   const [designations, setDesignations] = useState<DesignationResponse[]>([]);
@@ -113,8 +115,23 @@ export const Payroll: React.FC = () => {
   const [desigDesc, setDesigDesc] = useState('');
   const [desigActive, setDesigActive] = useState(true);
 
+  // Reset HR state immediately on organization change to avoid stale cross-tenant data
+  useEffect(() => {
+    setDepartments([]);
+    setDesignations([]);
+    setEmployees([]);
+    setTotalPages(0);
+    setPage(0);
+    setSelectedEmployee(null);
+    setRevealedSensitive(null);
+    setShowEmpForm(false);
+    setError(null);
+    setSuccessMsg(null);
+  }, [activeOrgId]);
+
   const loadHrData = useCallback(async () => {
     if (!activeOrgId || !canManageHr) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -130,14 +147,18 @@ export const Payroll: React.FC = () => {
           size: 20,
         }),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setDepartments(deptList);
       setDesignations(desigList);
       setEmployees(empPage.content || []);
       setTotalPages(empPage.totalPages || 0);
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : t('hr.errors.loadFailed', 'Failed to load HR data'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeOrgId, canManageHr, deptFilter, desigFilter, hrApi, page, search, statusFilter, t]);
 
@@ -427,122 +448,146 @@ export const Payroll: React.FC = () => {
 
   if (!canManageHr) {
     return (
-      <div>
-        <div className="content-card" style={{ borderTop: '3px solid #FF6600', marginBottom: '16px' }}>
-          <h1 style={{ marginTop: 0 }}>{t('hr.title', 'Payroll & Employee Management')}</h1>
-          <div className="message error" role="alert">
-            {t(
-              'hr.restrictedAccess',
-              'Access restricted: Only organization OWNER and ADMIN users can view or manage employee records.'
-            )}
-          </div>
-        </div>
+      <div className="vca-op-module">
+        <PageHeader
+          title={t('hr.title', 'Payroll & Employee Management')}
+          actions={role ? <Badge variant="neutral">{role}</Badge> : undefined}
+        />
+        <Alert variant="error">
+          {t(
+            'hr.restrictedAccess',
+            'Access restricted: Only organization OWNER and ADMIN users can view or manage employee records.'
+          )}
+        </Alert>
         <EmployeeSelfServiceView />
       </div>
     );
   }
 
   return (
-    <div>
-      <div className="content-card" style={{ marginBottom: '16px', borderTop: '3px solid #FF6600' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h1 style={{ margin: 0 }}>{t('hr.title', 'Payroll & Employee Management')}</h1>
-            <p style={{ margin: '4px 0 0', color: '#64748b' }}>
-              {t('hr.subtitle', 'Manage employee directory, departments, designations, and encrypted statutory/bank details.')}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={activeTab === 'employees' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('employees')}
-            >
-              {t('hr.tabs.employees', 'Employees')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'departments' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('departments')}
-            >
-              {t('hr.tabs.departments', 'Departments')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'designations' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('designations')}
-            >
-              {t('hr.tabs.designations', 'Designations')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'salaryComponents' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('salaryComponents')}
-            >
-              {t('salary.tabs.components', 'Salary Components')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'salaryStructures' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('salaryStructures')}
-            >
-              {t('salary.tabs.structures', 'Salary Structures')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'salaryAssignments' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('salaryAssignments')}
-            >
-              {t('salary.tabs.assignments', 'Salary Assignments')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'payrollRuns' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('payrollRuns')}
-            >
-              {t('payroll.tabs.runs', 'Payroll Runs')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'taxTds' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('taxTds')}
-            >
-              {t('tds.tabs.taxTds', 'Tax & TDS')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'reports' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('reports')}
-            >
-              {t('payrollReports.tabs.reports', 'Reports & Exports')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'expenses' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('expenses')}
-            >
-              {t('expenses.tabs.expenses', 'Expenses')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'leave' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('leave')}
-            >
-              {t('leave.tabs.leave', 'Leave')}
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'attendance' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setActiveTab('attendance')}
-            >
-              {t('attendance.tabs.attendance', 'Shifts & Attendance')}
-            </button>
-          </div>
+    <div className="vca-op-module">
+      <PageHeader
+        title={t('hr.title', 'Payroll & Employee Management')}
+        description={t('hr.subtitle', 'Manage employee directory, departments, designations, and encrypted statutory/bank details.')}
+        actions={role ? <Badge variant="neutral">{role}</Badge> : undefined}
+      />
+
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs">
+          <button
+            type="button"
+            aria-pressed={activeTab === 'employees'}
+            className={`vca-op-tab-btn ${activeTab === 'employees' ? 'active' : ''}`}
+            onClick={() => setActiveTab('employees')}
+          >
+            {t('hr.tabs.employees', 'Employees')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'departments'}
+            className={`vca-op-tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('departments')}
+          >
+            {t('hr.tabs.departments', 'Departments')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'designations'}
+            className={`vca-op-tab-btn ${activeTab === 'designations' ? 'active' : ''}`}
+            onClick={() => setActiveTab('designations')}
+          >
+            {t('hr.tabs.designations', 'Designations')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'salaryComponents'}
+            className={`vca-op-tab-btn ${activeTab === 'salaryComponents' ? 'active' : ''}`}
+            onClick={() => setActiveTab('salaryComponents')}
+          >
+            {t('salary.tabs.components', 'Salary Components')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'salaryStructures'}
+            className={`vca-op-tab-btn ${activeTab === 'salaryStructures' ? 'active' : ''}`}
+            onClick={() => setActiveTab('salaryStructures')}
+          >
+            {t('salary.tabs.structures', 'Salary Structures')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'salaryAssignments'}
+            className={`vca-op-tab-btn ${activeTab === 'salaryAssignments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('salaryAssignments')}
+          >
+            {t('salary.tabs.assignments', 'Salary Assignments')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'payrollRuns'}
+            className={`vca-op-tab-btn ${activeTab === 'payrollRuns' ? 'active' : ''}`}
+            onClick={() => setActiveTab('payrollRuns')}
+          >
+            {t('payroll.tabs.runs', 'Payroll Runs')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'taxTds'}
+            className={`vca-op-tab-btn ${activeTab === 'taxTds' ? 'active' : ''}`}
+            onClick={() => setActiveTab('taxTds')}
+          >
+            {t('tds.tabs.taxTds', 'Tax & TDS')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'reports'}
+            className={`vca-op-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
+            onClick={() => setActiveTab('reports')}
+          >
+            {t('payrollReports.tabs.reports', 'Reports & Exports')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'expenses'}
+            className={`vca-op-tab-btn ${activeTab === 'expenses' ? 'active' : ''}`}
+            onClick={() => setActiveTab('expenses')}
+          >
+            {t('expenses.tabs.expenses', 'Expenses')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'leave'}
+            className={`vca-op-tab-btn ${activeTab === 'leave' ? 'active' : ''}`}
+            onClick={() => setActiveTab('leave')}
+          >
+            {t('leave.tabs.leave', 'Leave')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'attendance'}
+            className={`vca-op-tab-btn ${activeTab === 'attendance' ? 'active' : ''}`}
+            onClick={() => setActiveTab('attendance')}
+          >
+            {t('attendance.tabs.attendance', 'Shifts & Attendance')}
+          </button>
         </div>
       </div>
 
-      {error && <div className="message error" role="alert">{error}</div>}
-      {successMsg && <div className="message success" role="status">{successMsg}</div>}
+      {error && (
+        <Alert variant="error">
+          <div className="vca-op-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => loadHrData()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
+      )}
+      {successMsg && (
+        <Alert variant="success" onDismiss={() => setSuccessMsg(null)}>
+          {successMsg}
+        </Alert>
+      )}
 
       {activeTab === 'employees' && (
         <div>
