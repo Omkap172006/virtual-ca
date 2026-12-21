@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
+import { Alert, Button } from '../../components/ui';
 import { ChartOfAccount, Supplier } from '../../types/accounting';
 import { FixedAssetReportsView } from './FixedAssetReportsView';
 import {
@@ -83,6 +84,22 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const assetsLoadSeqRef = useRef(0);
+
+  // Reset fixed assets state immediately on organization change
+  useEffect(() => {
+    setCategories([]);
+    setAssetsPage({
+      content: [],
+      page: 0,
+      size: 10,
+      totalElements: 0,
+      totalPages: 0,
+      last: true,
+    });
+    setError(null);
+    setSuccessMsg(null);
+  }, [organizationId]);
 
   // Categories state
   const [categories, setCategories] = useState<FixedAssetCategoryResponse[]>([]);
@@ -236,6 +253,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
 
   const loadAssets = useCallback(async () => {
     if (!organizationId) return;
+    const seq = ++assetsLoadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -249,15 +267,19 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
       if (searchInput.trim()) params.set('search', searchInput.trim());
 
       const res = await request('GET', `/api/accounting/fixed-assets/assets?${params.toString()}`);
+      if (seq !== assetsLoadSeqRef.current) return;
       if (res && Array.isArray(res.content)) {
         setAssetsPage(res);
       } else {
         setAssetsPage({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, last: true });
       }
     } catch (err: unknown) {
+      if (seq !== assetsLoadSeqRef.current) return;
       setError(formatApiError(err, 'accounting.fixedAssets.messages.loadError'));
     } finally {
-      setLoading(false);
+      if (seq === assetsLoadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [organizationId, page, filterCategoryId, filterStatus, searchInput, request, formatApiError]);
 
@@ -881,64 +903,36 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
 
       {/* Read-only notice for MEMBER */}
       {!canManage && (
-        <div
-          role="status"
-          style={{
-            padding: '10px 14px',
-            borderRadius: '8px',
-            backgroundColor: '#fff7ed',
-            border: '1px solid #fed7aa',
-            color: '#9a3412',
-            fontSize: '0.875rem',
-          }}
-        >
+        <Alert variant="warning">
           {t('accounting.fixedAssets.readOnlyBanner')}
-        </div>
+        </Alert>
       )}
 
       {/* Alerts */}
       {error && (
-        <div
-          role="alert"
-          style={{
-            padding: '10px 14px',
-            borderRadius: '8px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#991b1b',
-            fontSize: '0.875rem',
-          }}
-        >
-          {error}
-        </div>
+        <Alert variant="error">
+          <div className="vca-op-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => loadAssets()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
       )}
 
       {successMsg && (
-        <div
-          role="status"
-          style={{
-            padding: '10px 14px',
-            borderRadius: '8px',
-            backgroundColor: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            color: '#166534',
-            fontSize: '0.875rem',
-          }}
-        >
+        <Alert variant="success" onDismiss={() => setSuccessMsg(null)}>
           {successMsg}
-        </div>
+        </Alert>
       )}
 
       {/* Sub-navigation */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #e5e7eb', paddingBottom: '8px' }}>
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs">
         <button
           type="button"
-          className={`tab-btn ${subTab === 'register' ? 'active' : ''}`}
-          style={
-            subTab === 'register'
-              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
-              : undefined
-          }
+          aria-pressed={subTab === 'register'}
+          className={`vca-op-tab-btn ${subTab === 'register' ? 'active' : ''}`}
           onClick={() => {
             setSubTab('register');
             setError(null);
@@ -949,12 +943,8 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
         </button>
         <button
           type="button"
-          className={`tab-btn ${subTab === 'categories' ? 'active' : ''}`}
-          style={
-            subTab === 'categories'
-              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
-              : undefined
-          }
+          aria-pressed={subTab === 'categories'}
+          className={`vca-op-tab-btn ${subTab === 'categories' ? 'active' : ''}`}
           onClick={() => {
             setSubTab('categories');
             setError(null);
@@ -965,12 +955,8 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
         </button>
         <button
           type="button"
-          className={`tab-btn ${subTab === 'disposals' ? 'active' : ''}`}
-          style={
-            subTab === 'disposals'
-              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
-              : undefined
-          }
+          aria-pressed={subTab === 'disposals'}
+          className={`vca-op-tab-btn ${subTab === 'disposals' ? 'active' : ''}`}
           onClick={() => {
             setSubTab('disposals');
             setError(null);
@@ -981,12 +967,8 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
         </button>
         <button
           type="button"
-          className={`tab-btn ${subTab === 'reports' ? 'active' : ''}`}
-          style={
-            subTab === 'reports'
-              ? { backgroundColor: '#FF6600', color: '#ffffff', borderColor: '#FF6600' }
-              : undefined
-          }
+          aria-pressed={subTab === 'reports'}
+          className={`vca-op-tab-btn ${subTab === 'reports' ? 'active' : ''}`}
           onClick={() => {
             setSubTab('reports');
             setError(null);
@@ -995,6 +977,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
         >
           {t('accounting.fixedAssets.tabs.reports')}
         </button>
+        </div>
       </div>
 
       {/* ASSET REGISTER SECTION */}

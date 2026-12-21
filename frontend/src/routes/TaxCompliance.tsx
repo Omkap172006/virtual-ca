@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '../components/ui';
 import { ChartOfAccount } from '../types/accounting';
 import {
   GstHsnSacCode,
@@ -37,20 +38,32 @@ type GstTab =
 
 export const TaxCompliance: React.FC = () => {
   const { t } = useTranslation();
-  const { activeOrgId } = useAuth();
+  const { activeOrgId, userOrganizations } = useAuth();
   const { request } = useApi();
+  const currentOrg = userOrganizations?.find((o) => o.id === activeOrgId);
 
   const [activeTab, setActiveTab] = useState<GstTab>('settings');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   const [settings, setSettings] = useState<GstSettings | null>(null);
   const [accounts, setAccounts] = useState<ChartOfAccount[]>([]);
   const [taxRates, setTaxRates] = useState<GstTaxRate[]>([]);
   const [hsnCodes, setHsnCodes] = useState<GstHsnSacCode[]>([]);
 
+  // Clear previous organization data immediately on org switch
+  useEffect(() => {
+    setSettings(null);
+    setAccounts([]);
+    setTaxRates([]);
+    setHsnCodes([]);
+    setError(null);
+  }, [activeOrgId]);
+
   const loadGstData = useCallback(async () => {
     if (!activeOrgId) return;
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -60,14 +73,18 @@ export const TaxCompliance: React.FC = () => {
         request('GET', `/api/gst/tax-rates?organizationId=${activeOrgId}`),
         request('GET', `/api/gst/hsn-sac?organizationId=${activeOrgId}`),
       ]);
+      if (requestId !== loadRequestIdRef.current) return;
       setSettings(settingsRes || null);
       setAccounts(Array.isArray(accountsRes) ? accountsRes : []);
       setTaxRates(Array.isArray(ratesRes) ? ratesRes : []);
       setHsnCodes(Array.isArray(hsnRes) ? hsnRes : []);
     } catch (err: unknown) {
+      if (requestId !== loadRequestIdRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load GST data');
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeOrgId, request]);
 
@@ -129,29 +146,35 @@ export const TaxCompliance: React.FC = () => {
 
   if (!activeOrgId) {
     return (
-      <div className="content-card">
-        <h2>{t('gst.title', 'GST & Tax Compliance')}</h2>
-        <p className="content-subtitle">
-          {t('gst.selectOrgFirst', 'Please select or create an organization first to configure GST settings.')}
-        </p>
-      </div>
+      <Card>
+        <EmptyState
+          title={t('gst.title', 'GST & Tax Compliance')}
+          description={t('gst.selectOrgFirst', 'Please select or create an organization first to configure GST settings.')}
+        />
+      </Card>
     );
   }
 
   return (
-    <div className="accounting-container">
-      <div className="content-card" style={{ marginBottom: '20px' }}>
-        <h2 style={{ marginBottom: '6px' }}>{t('gst.title', 'GST & Tax Compliance')}</h2>
-        <p className="content-subtitle" style={{ marginBottom: '16px' }}>
-          {t('gst.subtitle', 'Manage GST registration, effective-dated tax slabs, and HSN/SAC master codes.')}
-        </p>
+    <div className="accounting-container vca-op-module">
+      <PageHeader
+        title={t('gst.title', 'GST & Tax Compliance')}
+        description={t('gst.subtitle', 'Manage GST registration, effective-dated tax slabs, and HSN/SAC master codes.')}
+        actions={
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {settings?.gstin && <Badge variant="success">{settings.gstin}</Badge>}
+            {currentOrg?.currentRole && <Badge variant="neutral">{currentOrg.currentRole}</Badge>}
+          </div>
+        }
+      />
 
-        <div className="accounting-tabs" role="tablist">
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'settings'}
-            className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
           >
             {t('gst.tabs.settings', 'GST Settings')}
@@ -160,7 +183,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'taxRates'}
-            className={`tab-btn ${activeTab === 'taxRates' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'taxRates' ? 'active' : ''}`}
             onClick={() => setActiveTab('taxRates')}
           >
             {t('gst.tabs.taxRates', 'Tax Rates')}
@@ -169,7 +192,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'hsnSac'}
-            className={`tab-btn ${activeTab === 'hsnSac' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'hsnSac' ? 'active' : ''}`}
             onClick={() => setActiveTab('hsnSac')}
           >
             {t('gst.tabs.hsnSac', 'HSN / SAC Master')}
@@ -178,7 +201,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'itc'}
-            className={`tab-btn ${activeTab === 'itc' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'itc' ? 'active' : ''}`}
             onClick={() => setActiveTab('itc')}
           >
             {t('gst.tabs.itc', 'ITC Register & Reconciliation')}
@@ -187,7 +210,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'gstr1'}
-            className={`tab-btn ${activeTab === 'gstr1' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'gstr1' ? 'active' : ''}`}
             onClick={() => setActiveTab('gstr1')}
           >
             {t('gst.tabs.gstr1', 'GSTR-1 Preparation')}
@@ -196,7 +219,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'gstr3b'}
-            className={`tab-btn ${activeTab === 'gstr3b' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'gstr3b' ? 'active' : ''}`}
             onClick={() => setActiveTab('gstr3b')}
           >
             {t('gst.tabs.gstr3b', 'GSTR-3B Preparation')}
@@ -205,7 +228,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'returnHistory'}
-            className={`tab-btn ${activeTab === 'returnHistory' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'returnHistory' ? 'active' : ''}`}
             onClick={() => setActiveTab('returnHistory')}
           >
             {t('gst.tabs.returnHistory', 'Reconciliation & History')}
@@ -214,7 +237,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'eInvoice'}
-            className={`tab-btn ${activeTab === 'eInvoice' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'eInvoice' ? 'active' : ''}`}
             onClick={() => setActiveTab('eInvoice')}
           >
             {t('gst.tabs.eInvoice', 'E-Invoice')}
@@ -223,7 +246,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'eWayBill'}
-            className={`tab-btn ${activeTab === 'eWayBill' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'eWayBill' ? 'active' : ''}`}
             onClick={() => setActiveTab('eWayBill')}
           >
             {t('gst.tabs.ewayBill', 'E-Way Bill')}
@@ -232,7 +255,7 @@ export const TaxCompliance: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'complianceSettings'}
-            className={`tab-btn ${activeTab === 'complianceSettings' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${activeTab === 'complianceSettings' ? 'active' : ''}`}
             onClick={() => setActiveTab('complianceSettings')}
           >
             {t('gst.tabs.complianceSettings', 'Compliance Settings')}
@@ -241,9 +264,14 @@ export const TaxCompliance: React.FC = () => {
       </div>
 
       {error && (
-        <div className="message error" role="alert">
-          {error}
-        </div>
+        <Alert variant="error">
+          <div className="vca-op-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => loadGstData()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
       )}
 
       {loading ? (

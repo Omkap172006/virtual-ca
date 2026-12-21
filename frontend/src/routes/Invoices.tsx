@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '../components/ui';
 import { ChartOfAccount, Customer, Supplier } from '../types/accounting';
 import {
   GstCalculationResponse,
@@ -80,13 +81,34 @@ export const Invoices: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   const [showForm, setShowForm] = useState(false);
   const [editingDoc, setEditingDoc] = useState<GstDocumentResponse | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<GstDocumentResponse | null>(null);
 
+  // Clear previous organization documents/masters immediately on org switch
+  useEffect(() => {
+    setDocuments([]);
+    setTotalPages(0);
+    setTotalElements(0);
+    setCustomers([]);
+    setSuppliers([]);
+    setAccounts([]);
+    setTaxRates([]);
+    setHsnCodes([]);
+    setGstSettings(null);
+    setSelectedDoc(null);
+    setEditingDoc(null);
+    setShowForm(false);
+    setError(null);
+    setSuccess(null);
+    setPage(0);
+  }, [activeOrgId]);
+
   const fetchDocuments = useCallback(async () => {
     if (!activeOrgId) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -102,13 +124,17 @@ export const Invoices: React.FC = () => {
       if (search.trim()) params.set('search', search.trim());
 
       const res: PaginatedGstDocuments = await request('GET', `/api/gst/documents?${params.toString()}`);
+      if (seq !== fetchSeqRef.current) return;
       setDocuments(Array.isArray(res?.content) ? res.content : []);
       setTotalPages(res?.totalPages ?? 0);
       setTotalElements(res?.totalElements ?? 0);
     } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load GST documents');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeOrgId, page, typeFilter, statusFilter, startDate, endDate, search, request]);
 
@@ -322,29 +348,24 @@ export const Invoices: React.FC = () => {
 
   if (!activeOrgId) {
     return (
-      <div className="content-card">
-        <h2>{t('gstDocs.title', 'GST Invoices & Documents')}</h2>
-        <p className="content-subtitle">
-          {t('gst.selectOrgFirst', 'Please select or create an organization first to configure GST settings.')}
-        </p>
-      </div>
+      <Card>
+        <EmptyState
+          title={t('gstDocs.title', 'GST Invoices & Documents')}
+          description={t('gst.selectOrgFirst', 'Please select or create an organization first to configure GST settings.')}
+        />
+      </Card>
     );
   }
 
   return (
-    <div className="accounting-container">
-      <div className="content-card" style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2 style={{ marginBottom: '6px' }}>{t('gstDocs.title', 'GST Invoices & Documents')}</h2>
-            <p className="content-subtitle" style={{ marginBottom: 0 }}>
-              {t('gstDocs.subtitle', 'Create, calculate, approve, and post GST sales invoices, purchase bills, and credit/debit notes.')}
-            </p>
-          </div>
-          {canManage && (
-            <button
-              type="button"
-              className="btn-primary"
+    <div className="accounting-container vca-op-module">
+      <PageHeader
+        title={t('gstDocs.title', 'GST Invoices & Documents')}
+        description={t('gstDocs.subtitle', 'Create, calculate, approve, and post GST sales invoices, purchase bills, and credit/debit notes.')}
+        actions={
+          canManage ? (
+            <Button
+              variant="primary"
               onClick={() => {
                 setEditingDoc(null);
                 setSelectedDoc(null);
@@ -352,14 +373,16 @@ export const Invoices: React.FC = () => {
               }}
             >
               {t('gstDocs.newBtn', '+ New GST Document')}
-            </button>
-          )}
-        </div>
+            </Button>
+          ) : undefined
+        }
+      />
 
-        <div className="accounting-tabs" style={{ marginTop: '16px' }} role="tablist">
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs" role="tablist">
           <button
             type="button"
-            className={`tab-btn ${typeFilter === '' ? 'active' : ''}`}
+            className={`vca-op-tab-btn ${typeFilter === '' ? 'active' : ''}`}
             onClick={() => {
               setTypeFilter('');
               setPage(0);
@@ -371,7 +394,7 @@ export const Invoices: React.FC = () => {
             <button
               key={dt}
               type="button"
-              className={`tab-btn ${typeFilter === dt ? 'active' : ''}`}
+              className={`vca-op-tab-btn ${typeFilter === dt ? 'active' : ''}`}
               onClick={() => {
                 setTypeFilter(dt);
                 setPage(0);
@@ -384,14 +407,19 @@ export const Invoices: React.FC = () => {
       </div>
 
       {error && (
-        <div className="message error" role="alert">
-          {error}
-        </div>
+        <Alert variant="error">
+          <div className="vca-op-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => fetchDocuments()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
       )}
       {success && (
-        <div className="message success" role="status">
+        <Alert variant="success" onDismiss={() => setSuccess(null)}>
           {success}
-        </div>
+        </Alert>
       )}
 
       {showForm && (
@@ -506,7 +534,7 @@ export const Invoices: React.FC = () => {
           <p className="empty-state">{t('gstDocs.empty', 'No GST documents found.')}</p>
         ) : (
           <>
-            <div className="table-responsive">
+            <div className="table-responsive vca-op-table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -528,19 +556,25 @@ export const Invoices: React.FC = () => {
                       Number(doc.sgstTotal || 0) +
                       Number(doc.igstTotal || 0) +
                       Number(doc.cessTotal || 0);
+                    const badgeVariant =
+                      doc.status === 'POSTED'
+                        ? 'success'
+                        : doc.status === 'APPROVED'
+                          ? 'primary'
+                          : doc.status === 'REVERSED' || doc.status === 'CANCELLED'
+                            ? 'error'
+                            : 'neutral';
                     return (
                       <tr key={doc.id}>
                         <td><strong>{doc.documentNumber}</strong></td>
-                        <td>{doc.documentDate}</td>
+                        <td className="vca-op-num">{doc.documentDate}</td>
                         <td>{doc.partyName}</td>
                         <td>{t(`gstDocs.types.${doc.documentType}`, doc.documentType)}</td>
-                        <td>₹{Number(doc.taxableTotal).toFixed(2)}</td>
-                        <td>₹{gstTotal.toFixed(2)}</td>
-                        <td><strong>₹{Number(doc.grandTotal).toFixed(2)}</strong></td>
+                        <td className="vca-op-num">₹{Number(doc.taxableTotal).toFixed(2)}</td>
+                        <td className="vca-op-num">₹{gstTotal.toFixed(2)}</td>
+                        <td className="vca-op-num"><strong>₹{Number(doc.grandTotal).toFixed(2)}</strong></td>
                         <td>
-                          <span className={`badge ${doc.status === 'POSTED' ? 'badge-posted' : doc.status === 'REVERSED' || doc.status === 'CANCELLED' ? 'badge-reversed' : ''}`}>
-                            {doc.status}
-                          </span>
+                          <Badge variant={badgeVariant}>{doc.status}</Badge>
                         </td>
                         <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <button type="button" className="btn-secondary btn-sm" onClick={() => handleViewDocument(doc.id)}>
@@ -567,7 +601,7 @@ export const Invoices: React.FC = () => {
               </table>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+            <div className="vca-op-pagination">
               <span style={{ fontSize: '0.9em', color: '#666' }}>
                 {totalElements} total
               </span>

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
+import { Alert, Badge, Card, EmptyState, PageHeader } from '../components/ui';
 import { ChartOfAccount } from '../types/accounting';
 import { GstTaxRate } from '../types/gst';
 import {
@@ -49,6 +50,21 @@ export const Inventory: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const orgSwitchRef = useRef<string | null>(activeOrgId);
+
+  // Reset transient notifications and stale dashboard state on organization switch
+  useEffect(() => {
+    if (orgSwitchRef.current !== activeOrgId) {
+      orgSwitchRef.current = activeOrgId;
+      setDashboardData(null);
+      setDashboardError(null);
+      setDashboardWarehouseId('');
+      setError(null);
+      setMessage(null);
+      setPage(0);
+      setOsPage(0);
+    }
+  }, [activeOrgId]);
 
   // Dashboard & Reports State
   const [dashboardWarehouseId, setDashboardWarehouseId] = useState('');
@@ -667,17 +683,32 @@ export const Inventory: React.FC = () => {
   const osPreviewBaseQty = computeOsPreviewBaseQty();
   const osPreviewTotal = osPreviewBaseQty * Number(osUnitCost || 0);
 
+  if (!activeOrgId) {
+    return (
+      <Card>
+        <EmptyState
+          title={t('inventory.title', 'Inventory Foundation')}
+          description={t('organization.noActive', 'Please select or create an organization to manage inventory.')}
+        />
+      </Card>
+    );
+  }
+
   return (
-    <div className="accounting-container">
-      <div className="content-card" style={{ marginBottom: '20px' }}>
-        <h2 style={{ marginBottom: '6px' }}>{t('inventory.title', 'Inventory Foundation')}</h2>
-        <p className="content-subtitle" style={{ marginBottom: '16px' }}>
-          {t(
-            'inventory.subtitle',
-            'Manage items, categories, units of measurement, unit conversions, and costing settings.'
-          )}
-        </p>
-        <div className="accounting-tabs" role="tablist">
+    <div className="accounting-container vca-op-module">
+      <PageHeader
+        title={t('inventory.title', 'Inventory Foundation')}
+        description={t(
+          'inventory.subtitle',
+          'Manage items, categories, units of measurement, unit conversions, and costing settings.'
+        )}
+        actions={
+          currentOrg?.currentRole ? <Badge variant="neutral">{currentOrg.currentRole}</Badge> : undefined
+        }
+      />
+
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs" role="tablist">
           {([
             'dashboard',
             'items',
@@ -695,7 +726,7 @@ export const Inventory: React.FC = () => {
               type="button"
               role="tab"
               aria-selected={activeTab === tab}
-              className={`tab-btn ${activeTab === tab ? 'active' : ''}`}
+              className={`vca-op-tab-btn ${activeTab === tab ? 'active' : ''}`}
               onClick={() => {
                 setActiveTab(tab);
                 setError(null);
@@ -709,14 +740,14 @@ export const Inventory: React.FC = () => {
       </div>
 
       {error && (
-        <div className="message error" role="alert">
+        <Alert variant="error" onDismiss={() => setError(null)}>
           {error}
-        </div>
+        </Alert>
       )}
       {message && (
-        <div className="message success" role="status">
+        <Alert variant="success" onDismiss={() => setMessage(null)}>
           {message}
-        </div>
+        </Alert>
       )}
       {loading && <p className="loading-text">{t('loading', 'Loading…')}</p>}
 

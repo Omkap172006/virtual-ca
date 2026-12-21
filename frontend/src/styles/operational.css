@@ -1,0 +1,111 @@
+/* Virtual CA — UI-7 Operational Modules (Invoices, Inventory, GST & Tax Compliance) */
+
+.vca-op-module {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vca-space-4);
+  min-width: 0;
+}
+
+.vca-op-tabs-card {
+  background: var(--vca-bg-surface);
+  border: 1px solid var(--vca-border);
+  border-radius: var(--vca-radius-lg);
+  padding: var(--vca-space-2) var(--vca-space-3);
+  box-shadow: var(--vca-shadow-sm);
+  min-width: 0;
+}
+
+.vca-op-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vca-space-2);
+  align-items: center;
+}
+
+.vca-op-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--vca-radius-pill);
+  border: 1px solid var(--vca-border);
+  background: var(--vca-bg-surface);
+  color: var(--vca-text-secondary);
+  font-size: var(--vca-text-sm);
+  font-weight: var(--vca-font-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--vca-duration-fast) var(--vca-ease),
+    color var(--vca-duration-fast) var(--vca-ease),
+    border-color var(--vca-duration-fast) var(--vca-ease);
+}
+
+.vca-op-tab-btn:hover {
+  background: var(--vca-bg-subtle);
+  color: var(--vca-text-primary);
+  border-color: var(--vca-border-strong);
+}
+
+.vca-op-tab-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vca-focus-ring);
+}
+
+.vca-op-tab-btn.active {
+  background: var(--vca-primary-soft);
+  color: var(--vca-primary-active);
+  border-color: var(--vca-primary);
+  font-weight: var(--vca-font-semibold);
+}
+
+.vca-op-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vca-space-3);
+  flex-wrap: wrap;
+}
+
+.vca-op-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vca-op-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vca-op-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--vca-space-3);
+  flex-wrap: wrap;
+  margin-top: var(--vca-space-4);
+  padding-top: var(--vca-space-3);
+  border-top: 1px solid var(--vca-border);
+}
+
+@media (max-width: 767px) {
+  .vca-op-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .vca-op-tab-btn {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vca-op-tab-btn {
+    transition: none;
+  }
+}

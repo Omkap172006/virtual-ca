@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
+import { Alert, Button, Card, EmptyState } from '../../components/ui';
 import { ChartOfAccount } from '../../types/accounting';
 import { BankAccountResponse, BankAccountType } from '../../types/banking';
 import { BankStatementsView } from './BankStatementsView';
@@ -37,6 +38,16 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+
+  // Reset bank accounts immediately on organization change
+  useEffect(() => {
+    setBankAccounts([]);
+    setError(null);
+    setSuccessMsg(null);
+    setModalOpen(false);
+    setEditingId(null);
+  }, [organizationId]);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -61,6 +72,7 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
 
   const loadBankAccounts = useCallback(async () => {
     if (!organizationId) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -68,11 +80,15 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
         'GET',
         `/api/accounting/banking/accounts?organizationId=${organizationId}&activeOnly=${activeOnly}`
       );
+      if (seq !== loadSeqRef.current) return;
       setBankAccounts(res || []);
     } catch (err: unknown) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : t('accounting.banking.loadError', 'Failed to load bank accounts.'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [organizationId, activeOnly, request, t]);
 
@@ -185,98 +201,64 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', borderBottom: '1px solid #E5E7EB', paddingBottom: '0.6rem' }}>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('accounts')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'accounts' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'accounts' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.title', 'Bank Accounts')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('statements')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'statements' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'statements' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.statements.navTitle', 'Bank Statements & Register')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('matching')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'matching' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'matching' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.matching.navTitle', 'Transaction Matching')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('reconciliation')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'reconciliation' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'reconciliation' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.brs.navTitle', 'Reconciliation (BRS)')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('adjustments')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'adjustments' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'adjustments' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.adjustments.navTitle', 'Bank Adjustments')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBankingSubTab('reports')}
-          style={{
-            padding: '0.45rem 0.9rem',
-            borderRadius: '8px',
-            border: '1px solid #FF6600',
-            background: bankingSubTab === 'reports' ? '#FF6600' : '#FFFFFF',
-            color: bankingSubTab === 'reports' ? '#FFFFFF' : '#FF6600',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {t('accounting.banking.reports.navTitle', 'Banking Reports')}
-        </button>
+    <div className="vca-op-module">
+      <div className="vca-op-tabs-card">
+        <div className="vca-op-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'accounts'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'accounts' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('accounts')}
+          >
+            {t('accounting.banking.title', 'Bank Accounts')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'statements'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'statements' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('statements')}
+          >
+            {t('accounting.banking.statements.navTitle', 'Bank Statements & Register')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'matching'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'matching' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('matching')}
+          >
+            {t('accounting.banking.matching.navTitle', 'Transaction Matching')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'reconciliation'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'reconciliation' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('reconciliation')}
+          >
+            {t('accounting.banking.brs.navTitle', 'Reconciliation (BRS)')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'adjustments'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'adjustments' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('adjustments')}
+          >
+            {t('accounting.banking.adjustments.navTitle', 'Bank Adjustments')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankingSubTab === 'reports'}
+            className={`vca-op-tab-btn ${bankingSubTab === 'reports' ? 'active' : ''}`}
+            onClick={() => setBankingSubTab('reports')}
+          >
+            {t('accounting.banking.reports.navTitle', 'Banking Reports')}
+          </button>
+        </div>
       </div>
 
       {bankingSubTab === 'statements' ? (
@@ -351,20 +333,25 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
       </div>
 
       {!canManage && (
-        <div style={{ padding: '0.7rem 1rem', borderRadius: '8px', background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E', fontSize: '0.85rem' }}>
+        <Alert variant="warning">
           {t('accounting.banking.readOnlyNotice', 'Read-only mode: Only OWNER or ADMIN users can create or modify bank accounts.')}
-        </div>
+        </Alert>
       )}
 
       {error && (
-        <div role="alert" style={{ padding: '0.75rem 1rem', borderRadius: '8px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C' }}>
-          {error}
-        </div>
+        <Alert variant="error">
+          <div className="vca-op-alert-row">
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={() => loadBankAccounts()}>
+              {t('accounting.workspace.retry', 'Retry')}
+            </Button>
+          </div>
+        </Alert>
       )}
       {successMsg && (
-        <div role="status" style={{ padding: '0.75rem 1rem', borderRadius: '8px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46' }}>
+        <Alert variant="success" onDismiss={() => setSuccessMsg(null)}>
           {successMsg}
-        </div>
+        </Alert>
       )}
 
       {loading ? (
@@ -372,11 +359,11 @@ export const BankAccountsView: React.FC<BankAccountsViewProps> = ({
           {t('accounting.banking.loading', 'Loading bank accounts...')}
         </div>
       ) : bankAccounts.length === 0 ? (
-        <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1.5rem', textAlign: 'center', color: '#6B7280' }}>
-          {t('accounting.banking.empty', 'No bank accounts configured yet.')}
-        </div>
+        <Card>
+          <EmptyState title={t('accounting.banking.empty', 'No bank accounts configured yet.')} />
+        </Card>
       ) : (
-        <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem', overflowX: 'auto' }}>
+        <div className="vca-op-table-wrap" style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '1rem' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
             <thead>
               <tr style={{ borderBottom: '2px solid #E5E7EB', textAlign: 'left', color: '#374151' }}>

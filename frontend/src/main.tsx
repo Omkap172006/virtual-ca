@@ -11,6 +11,7 @@ import './styles/shell.css';
 import './styles/dashboard.css';
 import './styles/reportsHub.css';
 import './styles/accounting.css';
+import './styles/operational.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
